@@ -1,0 +1,161 @@
+*                                    rppe.scheme
+*
+* Stata graph scheme for RPPE / Chicago Fed figures (line and scatter plots;
+* not for maps). Follows "RPPE Figure Specifications" (2/25/2026) and, for
+* labelled scatters, Chicago Fed Insights "What Parts of the United States
+* Trade the Most?" (2025).
+*
+*   - 800 px wide at 300 dpi: graph is 2.667 in wide; export with
+*         graph export fig1.png, width(800) replace
+*   - all text 7 pt, black (set the font once per session with
+*         graph set window fontface "Arial"      -- a scheme cannot set fonts)
+*   - no gridlines, no plot-region box, tick marks inside the axes
+*   - y-axis labels horizontal (right-aligned)
+*   - title() is restyled to act as the y-axis title: top-left, spanning the
+*     graph, left-aligned with the y-axis numbers. Use it together with
+*         ytitle("") yscale(titlegap(-2))
+*     (titlegap(-2) removes the space Stata keeps for the empty rotated ytitle)
+*   - legend below the plot, no frame
+*   - data lines 1 pt; colour order Dodger Blue, Red, Light Olive, Orange,
+*     Light Teal, Pink, Gold, Neon Green, Neon Blue
+*
+* Install: copy this file AND the five rppe .style files next to it
+* (gsize-rppe7pt, gsize-rppe5pt, gsize-rppe05pt, linewidth-rppe1pt,
+* linewidth-rppe05pt; they define the point sizes a scheme cannot spell
+* directly) to your PERSONAL ado folder (type -sysdir- in Stata), or add
+* their folder with -adopath + "<folder>"-, then -set scheme rppe-.
+
+*! version 1.0.0  15dec2026
+
+#include s1color
+label "RPPE / Chicago Fed"
+
+* ---- size: 800 px at 300 dpi --------------------------------------------
+graphsize               2.2
+graphsize x             2.6667
+graphsize y             2.2
+
+* ---- colours: black text, white background, no frames --------------------
+color background        white
+color foreground        black
+color text              black
+color body              black
+color small_body        black
+color heading           black
+color subheading        black
+color axis_title        black
+color label             black
+color key_label         black
+color tick_label        black
+color tick_biglabel     black
+color text_option       black
+color axisline          black
+color tick              black
+color minortick         black
+color plotregion        white
+color plotregion_line   white
+linestyle plotregion    none
+color legend            white
+color legend_line       none
+
+* Chicago Fed palette, in the order the spec asks for
+color p                 "62 137 225"
+color p1                "62 137 225"
+color p2                "142 0 0"
+color p3                "131 153 116"
+color p4                "238 169 87"
+color p5                "160 196 197"
+color p6                "204 165 170"
+color p7                "225 200 110"
+color p8                "43 243 175"
+color p9                "48 213 255"
+color p10               "62 137 225"
+color p11               "142 0 0"
+color p12               "131 153 116"
+color p13               "238 169 87"
+color p14               "160 196 197"
+color p15               "204 165 170"
+
+* marker labels (e.g. state abbreviations) in Dodger Blue
+color p1label           "62 137 225"
+color p2label           "142 0 0"
+
+* ---- text: Arial 7 pt everywhere ------------------------------------------
+gsize                   rppe7pt
+gsize text              rppe7pt
+gsize body              rppe7pt
+gsize small_body        rppe7pt
+gsize heading           rppe7pt
+gsize subheading        rppe7pt
+gsize axis_title        rppe7pt
+gsize label             rppe7pt
+gsize small_label       rppe7pt
+gsize key_label         rppe7pt
+gsize note              rppe7pt
+gsize tick_label        rppe7pt
+gsize tick_biglabel     rppe7pt
+gsize minortick_label   rppe7pt
+gsize text_option       rppe7pt
+gsize filled_text       rppe7pt
+gsize plabel            rppe7pt
+gsize matrix_label      rppe7pt
+gsize matrix_marklbl    rppe7pt
+
+* ---- title() = y-axis title above the axis, left-aligned -------------------
+clockdir title_position 11
+yesno title_span        yes
+horizontal heading      left
+margin heading          zero
+gsize title_gap         zero
+
+* ---- axes: no grid, inside ticks, horizontal y labels ----------------------
+yesno draw_major_grid   no
+yesno draw_minor_grid   no
+yesno draw_major_hgrid  no
+yesno draw_minor_hgrid  no
+yesno draw_major_vgrid  no
+yesno draw_minor_vgrid  no
+tickposition axis_tick  inside
+gsize tick              4-pt
+gsize minortick         2-pt
+linewidth axisline      rppe05pt
+linewidth tick          rppe05pt
+linewidth minortick     rppe05pt
+anglestyle vertical_tick horizontal
+margin plotregion       small
+
+* ---- data lines and markers ------------------------------------------------
+linewidth p             rppe1pt
+linewidth p1            rppe1pt
+linewidth p2            rppe1pt
+linewidth p3            rppe1pt
+linewidth p4            rppe1pt
+linewidth p5            rppe1pt
+linewidth p6            rppe1pt
+linewidth p7            rppe1pt
+linewidth p8            rppe1pt
+linewidth p9            rppe1pt
+linewidth p1line        rppe1pt
+linewidth p2line        rppe1pt
+linewidth p3line        rppe1pt
+linewidth p4line        rppe1pt
+linewidth p5line        rppe1pt
+linewidth p6line        rppe1pt
+linewidth p7line        rppe1pt
+linewidth p8line        rppe1pt
+linewidth p9line        rppe1pt
+linewidth xyline        rppe05pt
+symbol p                circle
+symbolsize p            2-pt
+linewidth p1mark        0
+linewidth p2mark        0
+
+* ---- legend: below the plot, no frame, compact keys ------------------------
+clockdir legend_position 6
+numstyle legend_cols    2
+gsize legend_key_xsize  rppe5pt
+gsize legend_key_ysize  4-pt
+gsize legend_key_gap    1-pt
+gsize legend_row_gap    rppe05pt
+gsize legend_col_gap    6-pt
+margin legend           zero

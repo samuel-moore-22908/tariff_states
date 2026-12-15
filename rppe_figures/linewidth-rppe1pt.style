@@ -1,0 +1,7 @@
+*! version 1.0.0  15dec2026  RPPE figure style (scheme-rppe)
+sequence 9000
+
+label "1 point (RPPE)"
+
+set val         1
+set sztype     points
