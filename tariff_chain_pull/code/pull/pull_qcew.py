@@ -1,21 +1,21 @@
 """BLS Quarterly Census of Employment and Wages, state area files (open-data CSV API).
 
     python code/pull/pull_qcew.py [--refresh]
-Raw/output: data/raw/qcew/{year}q{quarter}_{fips}000.csv   quarterly, 2015Q1-2026Q2
-            data/raw/qcew/{year}a_{fips}000.csv            annual averages, 2014-2025
+Raw/output: QCEW_DIR/{year}q{quarter}_{fips}000.csv   quarterly, 2015Q1-2026Q2
+            QCEW_DIR/{year}a_{fips}000.csv            annual averages, 2014-2025
 The files are the published CSVs, unchanged (one row per ownership x industry x aggregation level).
 """
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from common import STATES, get, raw_dir
+from common import QCEW_DIR, STATES, get, ready
 
 API = "https://data.bls.gov/cew/data/api"
 LAST_Q = 20262
 
 
 def main(refresh=False):
-    d = raw_dir("qcew")
+    d = ready(QCEW_DIR)
     jobs = [(f"{y}q{q}_{f}000.csv", f"{API}/{y}/{q}/area/{f}000.csv") for y in range(2015, 2027)
             for q in (1, 2, 3, 4) for f, _ in STATES if y * 10 + q <= LAST_Q]
     jobs += [(f"{y}a_{f}000.csv", f"{API}/{y}/a/area/{f}000.csv") for y in range(2014, 2026) for f, _ in STATES]

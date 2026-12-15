@@ -1,7 +1,7 @@
 """Retaliatory tariffs on U.S. exports: line-level measures from the official decrees.
 
     python code/pull/pull_retaliation.py
-Raw:    data/raw/retaliation/   the decree documents, saved by hand from the issuing authorities (the sites
+Raw:    RETALIATION_DIR/   the decree documents, saved by hand from the issuing authorities (the sites
         do not serve automated requests reliably):
           China   State Council Tariff Commission annexes (gss.mof.gov.cn), PDF, with their pdftotext output
                   cn_*.txt: 2018 Lists 1-3 (List 3 at 2018 and 2019 rates), 2019 List 4A, 2025-02 and 2025-03 lists
@@ -12,11 +12,11 @@ Raw:    data/raw/retaliation/   the decree documents, saved by hand from the iss
           ITA     Foreign Retaliation Product Matrix, March 2022 (ita_matrix_2022.pdf; ita_raw.txt = pdftotext -raw):
                   India, Turkey and Russia rates, and China's Section 232 response lines (matrix total minus
                   Lists 1-4A in force on 2022-03-29)
-Output: data/raw/retaliation/retaliation_lines.csv   partner, line, start, end, rate, source
+Output: RETALIATION_DIR/retaliation_lines.csv   partner, line, start, end, rate, source
           one row per tariff line x measure; line = national tariff line (HS8 for China, HS8 for Canada, CN8 for
           the EU, HS6-10 in the matrix), 'ALL' for China's across-the-board 2025 rates; rate in percentage points,
           start/end the first and last day in force (end capped at 2026-10-31)
-        data/raw/retaliation/ita_matrix_lines.csv    hs6, line, partner, rate (every matrix record; the China
+        RETALIATION_DIR/ita_matrix_lines.csv    hs6, line, partner, rate (every matrix record; the China
           lines define China's HS6 line universe)
 This is the one pull that does more than download and convert: the decrees are PDF and HTML documents, so the
 line tables are extracted here. All aggregation (daily -> monthly -> quarterly, HS6 averages) is in Stata.
@@ -28,9 +28,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from common import raw_dir
+from common import RETALIATION_DIR, ready
 
-RAW = raw_dir("retaliation")
 END = date(2026, 10, 31)
 D = lambda s: date.fromisoformat(s)
 
@@ -38,7 +37,7 @@ D = lambda s: date.fromisoformat(s)
 # ----------------------------------------------------------------------------- parsers
 def cn_rows(stem: str) -> pd.DataFrame:
     """(line index in text, row number, HS8 code) from a pdftotext'd annex."""
-    t = (RAW / f"{stem}.txt").read_text(encoding="utf8", errors="ignore").splitlines()
+    t = (RETALIATION_DIR / f"{stem}.txt").read_text(encoding="utf8", errors="ignore").splitlines()
     out = []
     for i, l in enumerate(t):
         m = re.match(r"\s*(\d{1,4})\s+(\d{8})\b", l) or re.match(r"\s*()(\d{8})\b", l)
@@ -48,13 +47,13 @@ def cn_rows(stem: str) -> pd.DataFrame:
 
 
 def cn_heads(stem: str) -> list[tuple[int, float]]:
-    t = (RAW / f"{stem}.txt").read_text(encoding="utf8", errors="ignore").splitlines()
+    t = (RETALIATION_DIR / f"{stem}.txt").read_text(encoding="utf8", errors="ignore").splitlines()
     return [(i, float(re.search(r"(\d+(?:\.\d)?)%", l).group(1))) for i, l in enumerate(t)
             if re.fullmatch(r"\s*(\d+\s+)?(10|5|15|25|20)%\s*", l)]
 
 
 def html_text(f: str, enc="utf8") -> str:
-    h = (RAW / f).read_bytes().decode(enc, errors="ignore")
+    h = (RETALIATION_DIR / f).read_bytes().decode(enc, errors="ignore")
     t = re.sub(r"<[^>]+>", "|", h).replace("&nbsp;", " ")
     return re.sub(r"\s+", " ", re.sub(r"\|\s*(\|\s*)+", "|", t))
 
@@ -150,10 +149,10 @@ def measures() -> pd.DataFrame:
 
 def ita_matrix() -> pd.DataFrame:
     """ITA matrix from `pdftotext -raw` (records: code line, wrapped description, 'Country rate%')."""
-    raw = RAW / "ita_raw.txt"
+    raw = RETALIATION_DIR / "ita_raw.txt"
     if not raw.exists():
         import subprocess
-        subprocess.run(["pdftotext", "-raw", str(RAW / "ita_matrix_2022.pdf"), str(raw)], check=True)
+        subprocess.run(["pdftotext", "-raw", str(RETALIATION_DIR / "ita_matrix_2022.pdf"), str(raw)], check=True)
     t = raw.read_text(encoding="utf8", errors="ignore")
     rows = []
     for rec in re.split(r"(?m)^(?=\s*\d{6}\s+\d{6,10}\b)", t):
@@ -165,9 +164,12 @@ def ita_matrix() -> pd.DataFrame:
 
 
 def main():
+    ready(RETALIATION_DIR, create=False)
+    if not RETALIATION_DIR.is_dir():
+        raise SystemExit(f"RETALIATION_DIR does not exist: {RETALIATION_DIR}")
     m, mx = measures()
-    m.to_csv(RAW / "retaliation_lines.csv", index=False)
-    mx.to_csv(RAW / "ita_matrix_lines.csv", index=False)
+    m.to_csv(RETALIATION_DIR / "retaliation_lines.csv", index=False)
+    mx.to_csv(RETALIATION_DIR / "ita_matrix_lines.csv", index=False)
     print(f"retaliation: {len(m):,} line measures; ITA matrix {len(mx):,} records")
 
 

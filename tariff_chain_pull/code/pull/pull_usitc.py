@@ -2,10 +2,10 @@
 duties, January 2015 - August 2026.
 
     python code/pull/pull_usitc.py [--refresh]
-Raw:    data/raw/usitc/responses/{year}_{code}.json.gz   DataWeb runReport responses (needs DATAWEB_API_KEY)
-        data/raw/usitc/effective_tariffs_hs6.csv.gz      all responses as one table
-Output: data/raw/usitc/tariffs_{year}.csv                year, month, hs6, country, customs_value_usd, calc_duty_usd
-        data/raw/usitc/countries_dataweb.csv              the partner names DataWeb uses
+Raw:    USITC_RESPONSES_DIR/{year}_{code}.json.gz   DataWeb runReport responses (needs DATAWEB_API_KEY)
+        USITC_DIR/effective_tariffs_hs6.csv.gz      all responses as one table
+Output: USITC_DIR/tariffs_{year}.csv                year, month, hs6, country, customs_value_usd, calc_duty_usd
+        USITC_DIR/countries_dataweb.csv              the partner names DataWeb uses
 
 Queried through POST /dataweb/api/v2/report2/runReport with CONS_CUSTOMS_VALUE and CONS_CALC_DUTY,
 commodities at HTS 6-digit, countries broken out, monthly columns. Chapters are requested in batches within a
@@ -24,12 +24,19 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from common import key as _key, raw_dir
+import common
+from common import key as _key, ready
 
-DATA = str(raw_dir("usitc"))
-RAW = os.path.join(DATA, "responses")
-OUT = os.path.join(DATA, "effective_tariffs_hs6.csv.gz")
-OUT_HS6 = os.path.join(DATA, "hs6_descriptions.csv")
+# set in main() from USITC_DIR and USITC_RESPONSES_DIR (common.py)
+DATA = RAW = OUT = OUT_HS6 = None
+
+
+def set_paths():
+    global DATA, RAW, OUT, OUT_HS6
+    DATA = str(ready(common.USITC_DIR))
+    RAW = str(ready(common.USITC_RESPONSES_DIR))
+    OUT = os.path.join(DATA, "effective_tariffs_hs6.csv.gz")
+    OUT_HS6 = os.path.join(DATA, "hs6_descriptions.csv")
 
 API = "https://datawebws.usitc.gov/dataweb/api/v2/report2/runReport"
 # (year, first month, last month); DataWeb returns one table per year
@@ -283,6 +290,7 @@ def split_years():
 
 
 def main():
+    set_paths()
     refresh = "--refresh" in sys.argv[1:]
     if "--split-only" in sys.argv[1:]:
         return split_years()

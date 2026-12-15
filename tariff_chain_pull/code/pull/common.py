@@ -1,9 +1,10 @@
-"""Shared paths and helpers for the pull programs.
+"""Shared settings and helpers for the pull programs.
 
-Every pull downloads its source into data/raw/<source>/ (skipping files already there) and writes the
-flat CSV files that the Stata do-files read. Keys (BEA_API_KEY, BLS_API_KEY, CENSUS_API_KEY,
-DATAWEB_API_KEY) and CONTACT_EMAIL (required by download.bls.gov and www.census.gov file servers) are read
-from the environment or from a .env file at the repository root; key values are never printed.
+Every pull downloads its source into its own directory (skipping files already there) and writes the flat CSV
+files that the Stata do-files read. All directories are set by hand in the block below and used as globals by the
+pull programs. Keys (BEA_API_KEY, BLS_API_KEY, CENSUS_API_KEY, DATAWEB_API_KEY) and CONTACT_EMAIL (required by the
+download.bls.gov and www.census.gov file servers) are read from the environment or from the .env file named in
+ENV_FILE; key values are never printed.
 """
 from __future__ import annotations
 
@@ -14,8 +15,52 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[2]
-RAW = ROOT / "data" / "raw"
+# =====================================================================================================================
+# DIRECTORIES -- SET BY HAND BEFORE RUNNING
+# Give every path in full (e.g. r"D:/tariff_chain/data/raw/qcew"). Directories are created if they do not exist.
+# The Stata code expects them as <project>/data/raw/<name>, with <name> as in the comments below; keep that layout
+# if the files are to be copied back to the Stata machine unchanged.
+# A pull stops with an error if a directory it needs is left empty.
+# =====================================================================================================================
+ENV_FILE                = r""   # file: .env holding the API keys and CONTACT_EMAIL (may be left empty if they are
+                                #   set in the environment instead)
+
+BEA_GDP_DIR             = r""   # data/raw/bea_gdp              BEA GDP by industry (pull_bea_gdp)
+BEA_IO_DIR              = r""   # data/raw/bea_io               BEA input-output tables, concordance (pull_bea_io)
+QCEW_DIR                = r""   # data/raw/qcew                 BLS QCEW state area files (pull_qcew)
+BLS_PRICES_DIR          = r""   # data/raw/bls_prices           BLS import and producer price indexes (pull_bls_prices)
+CENSUS_REFERENCE_DIR    = r""   # data/raw/census_reference     concordances, HS10 weights, countries (pull_census_reference)
+CENSUS_IMPORTS_DIR      = r""   # data/raw/census_imports       state imports, converted CSVs (pull_census_imports)
+CENSUS_IMPORTS_JSON_DIR = r""   # data/raw/census_imports/json  state imports, raw API responses
+CENSUS_EXPORTS_DIR      = r""   # data/raw/census_exports       state exports, converted CSVs (pull_census_exports)
+CENSUS_EXPORTS_JSON_DIR = r""   # data/raw/census_exports/json  state exports, raw API responses
+CENSUS_SHAPES_DIR       = r""   # data/raw/census_shapes        state boundary shapefile (pull_census_shapes)
+RETALIATION_DIR         = r""   # data/raw/retaliation          the bundled decree documents; outputs are written here
+                                #   too (pull_retaliation). Point it at this package's data/raw/retaliation, or at
+                                #   a copy of that folder.
+USITC_DIR               = r""   # data/raw/usitc                USITC DataWeb tariffs, converted files (pull_usitc)
+USITC_RESPONSES_DIR     = r""   # data/raw/usitc/responses      USITC DataWeb raw responses
+
+LOG_DIR                 = r""   # run_pulls.py --parallel only: one log file per pull (<pull>.log)
+
+TARIFF_STATES_DIR       = r""   # seed_from_cache.py only: root of the earlier tariff_states project, whose
+                                #   downloads are copied in. Not needed on a new machine.
+# =====================================================================================================================
+
+_DIR_NAMES = [n for n in list(globals()) if n.endswith("_DIR") or n == "ENV_FILE"]
+for _n in _DIR_NAMES:  # empty -> None, otherwise a Path
+    globals()[_n] = Path(globals()[_n]) if str(globals()[_n]).strip() else None
+
+
+def ready(d: Path | None, create: bool = True) -> Path:
+    """Return a directory from the block above, creating it; stop if it was left empty."""
+    if d is None:
+        unset = [n for n in _DIR_NAMES if globals()[n] is None and n not in ("ENV_FILE", "TARIFF_STATES_DIR")]
+        raise SystemExit("A directory this pull needs is not set in code/pull/common.py. Unset: " + ", ".join(unset))
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
+    return d
+
 
 STATES = [  # 50 states + DC: (FIPS, postal code)
     ("01", "AL"), ("02", "AK"), ("04", "AZ"), ("05", "AR"), ("06", "CA"), ("08", "CO"), ("09", "CT"),
@@ -39,8 +84,8 @@ SESSION = requests.Session()
 
 
 def load_env() -> None:
-    f = ROOT / ".env"
-    if not f.exists():
+    f = ENV_FILE
+    if f is None or not f.exists():
         return
     for line in f.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
@@ -92,9 +137,3 @@ def get(url: str, params: dict | None = None, contact: bool = False, timeout: in
         print(f"  attempt {k + 1} failed: {err}")
         time.sleep(15 * (k + 1))
     raise RuntimeError(err)
-
-
-def raw_dir(source: str) -> Path:
-    d = RAW / source
-    d.mkdir(parents=True, exist_ok=True)
-    return d

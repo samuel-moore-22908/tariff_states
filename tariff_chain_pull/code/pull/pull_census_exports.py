@@ -2,8 +2,8 @@
 January 2015 - October 2026.
 
     python code/pull/pull_census_exports.py [--refresh]
-Raw:    data/raw/census_exports/json/exports_{ST}_{YYYY}.json.gz   API responses (needs CENSUS_API_KEY)
-Output: data/raw/census_exports/exp_{ST}_{YYYY}.csv                 hs6, cty_code, val, ym
+Raw:    CENSUS_EXPORTS_JSON_DIR/exports_{ST}_{YYYY}.json.gz   API responses (needs CENSUS_API_KEY)
+Output: CENSUS_EXPORTS_DIR/exp_{ST}_{YYYY}.csv                 hs6, cty_code, val, ym
         (every row of the response: countries, country groupings and the all-country total '-')
 """
 import gzip
@@ -13,19 +13,19 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
-from common import STATES, get, key, raw_dir
+from common import CENSUS_EXPORTS_DIR, CENSUS_EXPORTS_JSON_DIR, STATES, get, key, ready
 
 API = "https://api.census.gov/data/timeseries/intltrade/exports/statehs"
 LAST = "2026-10"
 
 
 def main(refresh=False):
-    d = raw_dir("census_exports")
-    (d / "json").mkdir(exist_ok=True)
+    d = ready(CENSUS_EXPORTS_DIR)
+    ready(CENSUS_EXPORTS_JSON_DIR)
 
     def one(job):
         st, y = job
-        f = d / "json" / f"exports_{st}_{y}.json.gz"
+        f = CENSUS_EXPORTS_JSON_DIR / f"exports_{st}_{y}.json.gz"
         out = d / f"exp_{st}_{y}.csv"
         if refresh or not f.exists():
             last = LAST if y == int(LAST[:4]) else f"{y}-12"

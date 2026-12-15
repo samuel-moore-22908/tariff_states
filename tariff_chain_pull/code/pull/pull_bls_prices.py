@@ -2,10 +2,10 @@
 NAICS components of the 23 BEA goods sectors, monthly 2014-2026.
 
     python code/pull/pull_bls_prices.py [--refresh]
-Raw:    data/raw/bls_prices/ei.series               MXP series catalog (download.bls.gov; needs CONTACT_EMAIL)
-        data/raw/bls_prices/api_*.json              BLS API v2 responses (needs BLS_API_KEY)
-Output: data/raw/bls_prices/ei_series.csv           series_id, index_code, seasonal (catalog, trimmed)
-        data/raw/bls_prices/prices_monthly.csv      series_id, year, month, value (M13 annual averages and
+Raw:    BLS_PRICES_DIR/ei.series               MXP series catalog (download.bls.gov; needs CONTACT_EMAIL)
+        BLS_PRICES_DIR/api_*.json              BLS API v2 responses (needs BLS_API_KEY)
+Output: BLS_PRICES_DIR/ei_series.csv           series_id, index_code, seasonal (catalog, trimmed)
+        BLS_PRICES_DIR/prices_monthly.csv      series_id, year, month, value (M13 annual averages and
                                                     missing values ('-') dropped)
 Series: MXP = every unadjusted import-by-NAICS series (index_code IZ) whose NAICS code is a sector component;
         PPI = PCU{n}--{n}-- industry indexes (6-character padded) for each component, and the farm-products
@@ -18,7 +18,7 @@ import sys
 
 import pandas as pd
 
-from common import SECTORS, SESSION, get, key, raw_dir, redact
+from common import BLS_PRICES_DIR, SECTORS, SESSION, get, key, ready, redact
 
 CATALOG = "https://download.bls.gov/pub/time.series/ei/ei.series"
 API = "https://api.bls.gov/publicAPI/v2/timeseries/data/"
@@ -55,7 +55,7 @@ def have(d):
 
 
 def main(refresh=False):
-    d = raw_dir("bls_prices")
+    d = ready(BLS_PRICES_DIR)
     ids = series_ids(catalog(d, refresh))
     todo = ids if refresh else [s for s in ids if s not in have(d)]
     for i in range(0, len(todo), 50):

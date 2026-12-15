@@ -2,8 +2,8 @@
 (2017, 2024). State of destination; detailed countries (SUMMARY_LVL=DET).
 
     python code/pull/pull_census_imports.py [--refresh]
-Raw:    data/raw/census_imports/json/imports_{ST}_{YYYY-MM}.json.gz   API responses (needs CENSUS_API_KEY)
-Output: data/raw/census_imports/imp_{ST}_{YYYY}.csv                   state_abbr, ym, hs6, cty_code, gen_val_mo
+Raw:    CENSUS_IMPORTS_JSON_DIR/imports_{ST}_{YYYY-MM}.json.gz   API responses (needs CENSUS_API_KEY)
+Output: CENSUS_IMPORTS_DIR/imp_{ST}_{YYYY}.csv                   state_abbr, ym, hs6, cty_code, gen_val_mo
         (country rows only; the all-country total row '-' is left out)
 """
 import gzip
@@ -13,14 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
-from common import STATES, get, key, raw_dir
+from common import CENSUS_IMPORTS_DIR, CENSUS_IMPORTS_JSON_DIR, STATES, get, key, ready
 
 API = "https://api.census.gov/data/timeseries/intltrade/imports/statehs"
 YEARS = (2017, 2024)
 
 
 def month(st, ym, d, refresh):
-    f = d / "json" / f"imports_{st}_{ym}.json.gz"
+    f = CENSUS_IMPORTS_JSON_DIR / f"imports_{st}_{ym}.json.gz"
     if refresh or not f.exists():
         b = get(API, {"get": "I_COMMODITY,CTY_CODE,GEN_VAL_MO", "STATE": st, "COMM_LVL": "HS6",
                       "SUMMARY_LVL": "DET", "time": ym, "key": key("CENSUS_API_KEY")})
@@ -36,8 +36,8 @@ def month(st, ym, d, refresh):
 
 
 def main(refresh=False):
-    d = raw_dir("census_imports")
-    (d / "json").mkdir(exist_ok=True)
+    d = ready(CENSUS_IMPORTS_DIR)
+    ready(CENSUS_IMPORTS_JSON_DIR)
     for y in YEARS:
         def one(st):
             x = pd.concat([month(st, f"{y}-{m:02d}", d, refresh) for m in range(1, 13)])

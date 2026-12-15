@@ -2,26 +2,26 @@
 (the concordance weights), and the Census country code list.
 
     python code/pull/pull_census_reference.py [--refresh]
-Raw:    data/raw/census_reference/impconcord22.xlsx, expconcord22.xlsx   (www.census.gov; needs CONTACT_EMAIL)
-        data/raw/census_reference/hs10_imp_2024.json, hs10_exp_2024.json  (API; needs CENSUS_API_KEY)
-        data/raw/census_reference/countries_{YYYY}.json                   (API country lists, 2015-2026)
-Output: data/raw/census_reference/impconcord22.csv, expconcord22.csv      commodity, naics (file order kept)
-        data/raw/census_reference/hs10_imp_2024.csv, hs10_exp_2024.csv    commodity, value (USD)
-        data/raw/census_reference/countries.csv                           cty_code, cty_name (latest name)
+Raw:    CENSUS_REFERENCE_DIR/impconcord22.xlsx, expconcord22.xlsx   (www.census.gov; needs CONTACT_EMAIL)
+        CENSUS_REFERENCE_DIR/hs10_imp_2024.json, hs10_exp_2024.json  (API; needs CENSUS_API_KEY)
+        CENSUS_REFERENCE_DIR/countries_{YYYY}.json                   (API country lists, 2015-2026)
+Output: CENSUS_REFERENCE_DIR/impconcord22.csv, expconcord22.csv      commodity, naics (file order kept)
+        CENSUS_REFERENCE_DIR/hs10_imp_2024.csv, hs10_exp_2024.csv    commodity, value (USD)
+        CENSUS_REFERENCE_DIR/countries.csv                           cty_code, cty_name (latest name)
 """
 import json
 import sys
 
 import pandas as pd
 
-from common import get, key, raw_dir
+from common import CENSUS_REFERENCE_DIR, get, key, ready
 
 CONC = "https://www.census.gov/foreign-trade/reference/codes/concordance/{}concord22.xlsx"
 API = "https://api.census.gov/data/timeseries/intltrade"
 
 
 def main(refresh=False):
-    d = raw_dir("census_reference")
+    d = ready(CENSUS_REFERENCE_DIR)
     for k in ("imp", "exp"):
         f = d / f"{k}concord22.xlsx"
         if refresh or not f.exists():

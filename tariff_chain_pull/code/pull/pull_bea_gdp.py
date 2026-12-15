@@ -2,23 +2,23 @@
 Table 1 is current dollars ($ billions); Table 10 is real value added (chained 2017 dollars, $ billions).
 
     python code/pull/pull_bea_gdp.py [--refresh]
-Raw:    data/raw/bea_gdp/gdpbyind_va_q.json, gdpbyind_rva_q.json   (API responses; need BEA_API_KEY)
-Output: data/raw/bea_gdp/va_quarterly.csv           bea_code, year, quarter, va  (current dollars)
-        data/raw/bea_gdp/rva_quarterly.csv          bea_code, year, quarter, rva (chained 2017 dollars)
+Raw:    BEA_GDP_DIR/gdpbyind_va_q.json, gdpbyind_rva_q.json   (API responses; need BEA_API_KEY)
+Output: BEA_GDP_DIR/va_quarterly.csv           bea_code, year, quarter, va  (current dollars)
+        BEA_GDP_DIR/rva_quarterly.csv          bea_code, year, quarter, rva (chained 2017 dollars)
 """
 import json
 import sys
 
 import pandas as pd
 
-from common import get, key, raw_dir
+from common import BEA_GDP_DIR, get, key, ready
 
 API = "https://apps.bea.gov/api/data"
 YEARS = range(2015, 2027)
 
 
 def pull(table, stem, col, refresh):
-    d = raw_dir("bea_gdp")
+    d = ready(BEA_GDP_DIR)
     f = d / f"gdpbyind_{stem}_q.json"
     if refresh or not f.exists():
         p = {"method": "GetData", "DataSetName": "GDPbyIndustry", "TableID": table, "Frequency": "Q",

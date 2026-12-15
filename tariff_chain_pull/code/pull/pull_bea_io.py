@@ -2,10 +2,10 @@
 industry-NAICS concordance.
 
     python code/pull/pull_bea_io.py [--refresh]
-Raw:    data/raw/bea_io/AllTablesIO.zip, BEA-Industry-and-Commodity-Codes-and-NAICS-Concordance.xlsx
-Output: data/raw/bea_io/use_2017_detail.csv         the '2017' sheet of IOUse_Before_Redefinitions_PRO_2017_Detail.xlsx,
+Raw:    BEA_IO_DIR/AllTablesIO.zip, BEA-Industry-and-Commodity-Codes-and-NAICS-Concordance.xlsx
+Output: BEA_IO_DIR/use_2017_detail.csv         the '2017' sheet of IOUse_Before_Redefinitions_PRO_2017_Detail.xlsx,
                                                     cell by cell (no header; rows 5-6 hold the column labels and codes)
-        data/raw/bea_io/bea_naics_concordance.csv   summary code, NAICS 2017 code (columns Summary and
+        BEA_IO_DIR/bea_naics_concordance.csv   summary code, NAICS 2017 code (columns Summary and
                                                     Related 2017 NAICS Codes)
 """
 import io
@@ -14,7 +14,7 @@ import zipfile
 
 import pandas as pd
 
-from common import get, raw_dir
+from common import BEA_IO_DIR, get, ready
 
 IO_URL = "https://apps.bea.gov/industry/iTables%20Static%20Files/AllTablesIO.zip"
 CONC_URL = ("https://www.bea.gov/sites/default/files/2023-10/"
@@ -23,7 +23,7 @@ USE = "IOUse_Before_Redefinitions_PRO_2017_Detail.xlsx"
 
 
 def main(refresh=False):
-    d = raw_dir("bea_io")
+    d = ready(BEA_IO_DIR)
     z, c = d / "AllTablesIO.zip", d / "BEA-Industry-and-Commodity-Codes-and-NAICS-Concordance.xlsx"
     for f, url in ((z, IO_URL), (c, CONC_URL)):
         if refresh or not f.exists():
