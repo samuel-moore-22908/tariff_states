@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+# downloads and converted files; only the hand-saved retaliation decrees are tracked
+data/raw/*
+!data/raw/retaliation/
+data/raw/retaliation/retaliation_lines.csv
+data/raw/retaliation/ita_matrix_lines.csv
