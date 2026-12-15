@@ -103,7 +103,12 @@ local mlast  = r(max)
 rppe_month_labels `mfirst' `mlast' 6
 local xlab `"`r(labels)'"'
 
-* x axis is dates -> no x title. plotregion margin(l=4) keeps the first
+* full text width, like Chicago Fed Letter figures: 6.5 in at 300 dpi
+* (1950 px), still 7 pt text. titlegap(-1.3) (not -2) keeps the y title
+* aligned with the y-axis numbers at this taller size.
+global FIG1W = 6.5
+
+* x axis is dates -> no x title. plotregion margin(l=2) keeps the first
 * x label ("Jan 2025") from sticking out past the y-axis numbers.
 twoway ///
     (line average_duty   date, lcolor(black) lwidth(1pt)) ///
@@ -121,13 +126,13 @@ twoway ///
     ytitle("") xtitle("") ///
     xlabel(`xlab', $AXIS) ///
     ylabel(0(20)80, $YAXIS) ///
-    xscale($XSC) yscale($YSC range(0 82)) ///
-    legend(order(2 "`l_ca27'" 4 "`l_cn27'" 3 "`l_ca72'" 5 "`l_cn72'" 1 "`l_avg'") ///
-           cols(2) position(6) size(7pt) color(black) symxsize(5pt) keygap(1pt) ///
-           rowgap(0.5pt) colgap(6pt) region(lcolor(none) color(white))) ///
-    graphregion(color(white) lcolor(white) margin(l=3 r=3 t=1 b=1)) ///
-    plotregion(color(white) lcolor(none) margin(l=4 r=1 t=1 b=1)) ///
-    xsize($FIGW) ysize(2.2) ///
+    xscale($XSC) yscale(lcolor(black) lwidth(0.5pt) titlegap(-1.3) range(0 82)) ///
+    legend(order(1 "`l_avg'" 2 "`l_ca27'" 3 "`l_ca72'" 4 "`l_cn27'" 5 "`l_cn72'") ///
+           rows(1) position(6) size(7pt) color(black) symxsize(8) keygap(1) ///
+           colgap(4) region(lcolor(none) color(white))) ///
+    graphregion(color(white) lcolor(white) margin(l=1 r=1 t=1 b=1)) ///
+    plotregion(color(white) lcolor(none) margin(l=2 r=1 t=1 b=1)) ///
+    xsize($FIG1W) ysize(3.4) ///
     name(motivation, replace)
 
-graph export "$FIG\fig1.png", width(800) replace
+graph export "$FIG\fig1.png", width(`=round($FIG1W*300)') replace
