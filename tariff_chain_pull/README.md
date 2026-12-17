@@ -2,7 +2,9 @@
 
 These Python programs download every source used by the tariff_chain project (the state × industry tariff chain
 and its reduced form). They also convert each source into the flat CSV files that the Stata do-files read. The
-Stata code is not included here.
+Stata code is in `code/stata` (00a-00b build the data, 01-10 estimate the chain; `run_one.do <stage>` runs one
+stage with a log). Paths are set by hand: `ROOT` in `_common.do` and the `cd` line at the top of `01_theta.do`.
+`docs/theta_guide.tex` walks through rebuilding theta step by step, with check values.
 
 A pull skips any download that is already on disk, so an interrupted run can simply be restarted.
 

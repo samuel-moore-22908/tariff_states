@@ -968,11 +968,13 @@ save "$PROC/state_gdp.dta", replace
 * Output   qcew_quarterly_cells.dta: one row per state x NAICS component x quarter, 2015Q1-$Q1, private ownership
 *            month1-3_emplvl              employment in each month of the quarter
 *            oty_month1-3_emplvl_chg      published change from the same month a year earlier
+*            total_qtrly_wages            total wages paid in the quarter ($)
+*            oty_total_qtrly_wages_chg    published change from the same quarter a year earlier ($)
 *            disclosure_code              "N" = suppressed
 *          naics4_universe.dta: naics4, the private NAICS-4 goods industries that appear in QCEW (used to collapse
 *            the input-output table)
 * Input    data/raw/qcew/{year}q{quarter}_{fips}000.csv
-* Read by  employment; input-output
+* Read by  employment; state quarterly wage shares; input-output
 cap confirm file "$PROC/qcew_quarterly_cells.dta"
 local have_q = (_rc == 0)
 cap confirm file "$PROC/naics4_universe.dta"
@@ -989,7 +991,8 @@ forvalues y = 2015/2026 {
             qui import delimited using "$RAW/qcew/`y'q`k'_`f'000.csv", clear stringcols(_all) varnames(1) asdouble
             qui keep if own_code == "5"
             qui keep own_code industry_code agglvl_code disclosure_code month1_emplvl month2_emplvl month3_emplvl ///
-                oty_month1_emplvl_chg oty_month2_emplvl_chg oty_month3_emplvl_chg
+                oty_month1_emplvl_chg oty_month2_emplvl_chg oty_month3_emplvl_chg ///
+                total_qtrly_wages oty_total_qtrly_wages_chg
             preserve
             qui keep if agglvl_code == "56" & inlist(substr(industry_code, 1, 2), "11", "21", "31", "32", "33")
             qui keep industry_code
@@ -1025,7 +1028,8 @@ use `qcew_quarterly_raw', clear
 merge m:1 fips using `ref_states', keep(match) nogen keepusing(state_abbr)
 drop fips
 compress
-* save qcew_quarterly_cells.dta: monthly employment by state x component x quarter -> employment
+* save qcew_quarterly_cells.dta: monthly employment and quarterly wages by state x component x quarter -> employment,
+* state quarterly wage shares
 save "$PROC/qcew_quarterly_cells.dta", replace
 }
 
@@ -1079,6 +1083,32 @@ keep if emp_sh > 0 & emp_sh_year_ago > 0
 keep state_abbr bea_code q emp_sh emp_sh_year_ago
 * save state_employment_shares.dta: emp_sh by state x sector x quarter -> 02_beta
 save "$PROC/state_employment_shares.dta", replace
+
+* ============================================================================ state quarterly wage shares (qwage_sh)
+* Output   state_quarterly_wage_shares.dta: one row per state x sector x quarter
+*            qwage_sh            the state's share of national sector wages paid in the quarter (QCEW)
+*            qwage_sh_year_ago   the same share a year earlier, from the year-ago levels of the same file
+* How      Built like emp_sh: wages of the sector's NAICS components summed by state; the year-ago level is the
+*          level minus the published over-the-year change; a sector-quarter with any suppressed component is
+*          dropped (no filling).
+* Input    qcew_quarterly_cells.dta
+* Read by  02_beta: the same-quarter wage-share outcome (VA_SHARE "qwage"; robustness),
+*          d4 ln Y = d4 ln VA + ln qwage_sh - ln qwage_sh_year_ago
+use "$PROC/qcew_quarterly_cells.dta", clear
+destring total_qtrly_wages oty_total_qtrly_wages_chg, gen(wq cq) force
+gen double wages_q = wq
+gen double wages_q_year_ago = wq - cq
+gen byte supp = strtrim(disclosure_code) == "N" | missing(wages_q) | missing(wages_q_year_ago)
+collapse (sum) wages_q wages_q_year_ago (max) supp, by(state_abbr bea_code q)
+keep if !supp & wages_q > 0
+bysort bea_code q: egen double tot = total(wages_q)
+bysort bea_code q: egen double tot_ya = total(wages_q_year_ago)
+gen double qwage_sh = wages_q / tot
+gen double qwage_sh_year_ago = wages_q_year_ago / tot_ya
+keep if qwage_sh > 0 & qwage_sh_year_ago > 0
+keep state_abbr bea_code q qwage_sh qwage_sh_year_ago
+* save state_quarterly_wage_shares.dta: qwage_sh by state x sector x quarter -> 02_beta
+save "$PROC/state_quarterly_wage_shares.dta", replace
 
 * ============================================================================ lagged employment (wt_emp)
 * Output   employment_lagged.dta: one row per state x sector x year

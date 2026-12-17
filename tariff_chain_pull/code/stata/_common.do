@@ -21,7 +21,7 @@ global Q1 20262
 * robustness results can be reproduced (02_beta.do estimates the value-added alternatives in every run).
 global DROP_THETA `""none""'                 // sectors excluded from theta only
 global VA_REAL 0                             // beta's outcome: 0 nominal value added (main); 1 real (chained 2017 $)
-global VA_SHARE "qcew"                       // state share of national VA: "qcew" the quarter's QCEW employment share (main); "wage" previous-year QCEW wage share
+global VA_SHARE "qcew"                       // state share of national VA: "qcew" the quarter's QCEW employment share (main); "wage" previous-year QCEW wage share; "qwage" the quarter's QCEW wage share
 global BETA_COSTCTRL 1                       // 1 (main): beta controls for theta's fitted input cost, and the burden scales that cost by -phi; 0: no control, cost enters x1
 global BETA_ENERGY 1                         // 1 (main): beta includes theta's energy-price control (nominal VA of energy-intensive sectors moves with oil prices)
 global THETA_GROUPED 0                       // 1: separate theta for the THETA_METALS group; 0 (main): one pooled theta
@@ -41,6 +41,8 @@ global FOCUS_STATES "MI CA"                  // states with industry-level appen
 *              in theta's price index
 *   emp_sh     state's share of the sector's national employment in a quarter (QCEW); turns national value added
 *              into state value added in beta's main outcome (x in the paper)
+*   qwage_sh   state's share of the sector's national wages paid in a quarter (QCEW); the same-quarter wage
+*              alternative to emp_sh in beta's outcome
 *   input_sh   input sector g's share of sector i's intermediate inputs (2017 Use table; a(g,i) in the paper)
 *   wt_line    tariff line weight = xw_sh: each HS6 x partner line the state imported in the base year counts once
 *              (simple average, not import-weighted); xw_sh only splits an HS6 code across sectors

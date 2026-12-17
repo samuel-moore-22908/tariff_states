@@ -1,0 +1,119 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\title{Construction of $\theta$: input-price pass-through}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-3em}
+
+Notation: $s$ state, $i$ sector (23 goods sectors), $k$ NAICS component of a sector, $q$ quarter, $b\in\{2017,2024\}$
+the base year of an episode. Episode 1 (2018--19) uses $b=2017$ for $q<$ 2024Q4; episode 2 (2025--26) uses $b=2024$
+from 2024Q4. Tariffs are fractions. Code: \texttt{00b\_data.do} (inputs), \texttt{01\_theta.do} (everything below).
+
+\section*{1. Inputs}
+
+\textbf{Component prices.} For each component $k$, BLS monthly indexes are averaged to quarters and logged relative to
+their first quarter: $p^{PPI}_{kq}$ (PPI \texttt{PCU}$k$\texttt{--}$k$\texttt{--}; farms \texttt{WPU01}, \texttt{WPU013})
+and $p^{MXP}_{kq}$ (import price index by NAICS, unadjusted). A series is kept only if it covers 2014Q1--2026Q2.
+
+\textbf{Component wages.} $W_{skb}$: QCEW annual wages of component $k$ in state $s$ in year $b$, suppressed cells
+filled as the residual from the parent industry, then from the cell's own earlier years, then the national average; 0 where not reported.
+
+\textbf{State tariff.} The lines of $(s,i)$ in base year $b$ are every HS6 $h$ $\times$ partner $c$ pair the state
+imported in $b$. The line rate is the national effective rate
+$r_{hcq} = \text{calculated duties}_{hcq}/\text{customs value}_{hcq}$ (USITC DataWeb, imports for consumption). A line
+with no U.S.\ imports in $q$ takes, in order, the HS4$\times c$ rate, the HS6 all-partner rate, the HS4 all-partner rate,
+its own last rate. The state tariff is the simple average over lines,
+\[
+t^{b}_{siq} = \frac{\sum_{(h,c)\in L_{sb}} \omega_{hi}\, r_{hcq}}{\sum_{(h,c)\in L_{sb}} \omega_{hi}},
+\]
+with $\omega_{hi}$ the crosswalk share of HS6 $h$ in sector $i$ (it only splits an HS6 that maps to several sectors).
+
+\textbf{Imports and output.} $I_{sib}$: the state's base-year imports in sector $i$ (\$ millions; HS6 imports split by
+$\omega_{hi}$). $Y_{sib}$: the mean over the four quarters of $b$ of state value added,
+$Y_{siq} = VA_{iq}\cdot \text{wage\_sh}_{si,y(q)-1}$, national nominal value added times the state's previous-year share
+of national sector wages.
+
+\textbf{Energy control.}
+$E_{iq} = \sum_{g\in\{211,\,324\}} a_{gi}\,\Delta_4 \ln PPI_{gq}$, with $a_{gi}$ the 2017 Use-table share of $g$ in $i$'s
+intermediate inputs (below).
+
+\section*{2. State price index}
+
+Wage-mix shares over the components with a series of each type:
+\[
+\text{mix\_sh}^{x}_{skb} = \frac{W_{skb}}{\sum_{k'\in K^{x}_i} W_{sk'b}}, \qquad x\in\{PPI, MXP\},
+\]
+where $K^x_i$ is the set of $i$'s components with a series of type $x$. Sector indexes:
+$p^{x}_{siq} = \sum_{k\in K^x_i} \text{mix\_sh}^{x}_{skb}\, p^{x}_{kq}$.
+
+Import share and the all-in price level:
+\[
+s^M_{si} = \frac{I_{sib}}{I_{sib}+Y_{sib}}, \qquad
+\ln P_{siq} = s^M_{si}\big[p^{MXP}_{siq} + \ln(1+t^b_{siq})\big] + (1-s^M_{si})\, p^{PPI}_{siq}.
+\]
+$s^M_{si}=0$ for a sector without an MXP series ($I$ is set to 0). Cells with $I+Y=0$ or no PPI are dropped.
+
+\section*{3. Estimation}
+
+Four-quarter differences within a cell and within one base year (never across the 2024Q4 split):
+\[
+\Delta_4 \ln P_{siq} = \theta_1\, \Delta_4 \ln(1+t_{siq})\,\mathbb{1}[q<\text{2024Q4}]
+ + \theta_2\, \Delta_4 \ln(1+t_{siq})\,\mathbb{1}[q\ge\text{2024Q4}]
+ + \lambda_e E_{iq} + \alpha_i + \delta_q + \kappa_s + \gamma^{COVID}_{iq} + \varepsilon_{siq},
+\]
+with $\lambda_e$ episode-specific and $\gamma^{COVID}_{iq}$ one effect per sector-quarter in 2020Q1--2021Q4. Weights
+$w_{si} = I_{sib}+Y_{sib}$. Standard errors are clustered by sector, and two-way by sector and state. Sample
+2015Q1--2026Q2, New York primary metals excluded. The pooled specification replaces $(\theta_1,\theta_2)$ and
+$(\lambda_1,\lambda_2)$ by single coefficients.
+
+\section*{4. Fitted input cost}
+
+Tariff change of input sector $g$ in state $s$, relative to its base-year mean:
+\[
+dl_{sgq} = \ln(1+t^b_{sgq}) - \ln\!\big(1+\bar t^{\,b}_{sg}\big), \qquad \bar t^{\,b}_{sg} = \tfrac14\textstyle\sum_{q\in b} t^b_{sgq}.
+\]
+Where the state had no base-year lines in $g$, $dl_{sgq}$ is the same change in the national sector tariff (the
+import-weighted mean of the state tariffs); otherwise 0.
+
+Input shares from the 2017 Use table (before redefinitions):
+$a_{gi}$ = purchases of goods sector $g$ by sector $i$ $/$ $i$'s total intermediate inputs (row T005). Services are in
+the denominator but not among the $g$, so $\sum_g a_{gi}<1$ (0.39--0.79): they carry no tariff price change.
+$II_i/VA_i$ is total intermediate inputs over value added (rows T005, T006).
+
+Fitted cost as a share of value added:
+\[
+\text{cost}_{siq} = \frac{II_i}{VA_i}\,\sum_{g} a_{gi}\,\hat\theta_e\, dl_{sgq}.
+\]
+This enters $\beta$ as a control and the burden as $-\hat\phi_e\cdot \text{cost}_{siq}$.
+
+\section*{5. Check values (Michigan, motor vehicles 3361MV)}
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+ & 2018Q4 ($b=2017$) & 2025Q3 ($b=2024$) \\
+\midrule
+$p^{PPI}_{siq}$ & 0.023896 & 0.162238 \\
+$p^{MXP}_{siq}$ & $-$0.032143 & 0.055435 \\
+$I$, $Y$ (\$m) & 89{,}439.2, 35{,}624.8 & 105{,}969.8, 37{,}869.6 \\
+$s^M$ & 0.715147 & 0.736723 \\
+$t$ & 0.020339 & 0.197556 \\
+$\ln P$ & $-$0.001780 & 0.216372 \\
+$\Delta_4\ln P$, $\Delta_4\ln(1+t)$ & 0.006877, 0.003151 & 0.113147, 0.152365 \\
+\midrule
+ & 2019Q4 & 2026Q2 \\
+$\sum_g a_{gi}\, dl_{sgq}$ & 0.014151 & 0.094329 \\
+cost (with $II/VA$ = 2.75284) & 0.036682 & 0.241726 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Estimates (by episode; SE by sector [sector and state]; $t$ one-way / two-way), $N=46{,}340$, 22 clusters:
+$\hat\theta_1 = 0.942$ (0.205) [0.180], $t$ = 4.58 / 5.24; $\hat\theta_2 = 0.931$ (0.281) [0.277], $t$ = 3.31 / 3.37;
+$\hat\lambda_1 = 1.318$ (0.511) [0.475], $t$ = 2.58 / 2.78; $\hat\lambda_2 = 1.998$ (0.399) [0.373], $t$ = 5.01 / 5.35.
+
+\end{document}

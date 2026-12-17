@@ -1,0 +1,316 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,longtable,xcolor}
+\usepackage{listings}
+\lstset{language=,basicstyle=\ttfamily\footnotesize,columns=fullflexible,breaklines=true,
+  frame=single,rulecolor=\color{gray!50},backgroundcolor=\color{gray!5},showstringspaces=false,
+  keepspaces=true,upquote=true}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\newcommand{\chk}[1]{\par\textbf{Check.} #1\par}
+\title{Recreating $\theta$: a step-by-step guide to \texttt{01\_theta.do}}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-3em}
+
+This guide rebuilds the input-cost channel from the prepared data. Each step gives the formula, the code that
+implements it in \texttt{code/stata/01\_theta.do}, and numbers to check your version against. All check values come
+from the current \texttt{data/processed} files (simple-average state tariff on base-year lines, 2026-12-17).
+
+\section{Conventions}
+
+\begin{itemize}\itemsep0pt
+\item Quarter $q$ is stored as \texttt{year*10 + quarter} (2018Q4 = 20184). Use \texttt{yq(floor(q/10), mod(q,10))}
+  for a time index before taking lags.
+\item Tariffs are fractions (0.25, not 25). Prices are logs.
+\item Globals (\texttt{\_common.do}): \texttt{\$SPLIT}=20244, \texttt{\$Q0}=20151, \texttt{\$Q1}=20262,
+  \texttt{\$DROP\_CELL} = New York primary metals (331), \texttt{\$DROP\_THETA} and \texttt{\$DROP\_SEC} = none,
+  \texttt{\$THETA\_GROUPED}=0.
+\item Two episodes, each with its own base year $b$ and its own tariff lines:
+  2018--19 uses $b=2017$ and quarters $q<$ 2024Q4; 2025--26 uses $b=2024$ and $q\ge$ 2024Q4.
+  Every difference is taken within one base year; never difference across the split.
+\item Notation: $s$ state (51 incl.\ DC), $i$ sector, $k$ NAICS component of a sector
+  (\texttt{ref/sector\_components.csv}), $g$ input sector.
+\end{itemize}
+
+\section{Inputs}
+
+All are built by \texttt{00b\_data.do}; nothing in $\theta$ reads raw data.
+
+\begin{longtable}{p{4.2cm}p{4.2cm}p{7.2cm}}
+\toprule
+File & Key & Variables \\
+\midrule
+\texttt{component\_prices} & component, index\_type, q & \texttt{ln\_price}: ln of the quarterly mean of the monthly BLS
+  index relative to its first quarter. \texttt{index\_type} \texttt{"ppi"} (PCU$k$--$k$--; farms WPU01, WPU013) or
+  \texttt{"mxp"} (import price index by NAICS, unadjusted). Only series covering 2014Q1--2026Q2. \\
+\texttt{component\_wages} & state, component, year & \texttt{wages}: QCEW private annual wages in 2017 and 2024.
+  Suppressed cells filled by: residual from the parent industry, then the cell's own previous years, then the national
+  average. 0 where the state does not report the component. \\
+\texttt{state\_gdp} & state, sector, q & \texttt{gdp\_musd} = national nominal VA (\$bn SAAR) $\times$ 1000 $\times$ the
+  state's previous-year share of national sector wages. \\
+\texttt{state\_imports\_by\_sector} & state, sector & \texttt{imports\_2017}, \texttt{imports\_2024}: base-year
+  imports (\$), HS6 imports split across sectors by the crosswalk share $\omega_{hi}$. \\
+\texttt{state\_tariff} & state, sector, q & \texttt{tariff\_2017lines}, \texttt{tariff\_2024lines}: simple average of
+  national effective rates over the state's base-year HS6$\times$partner lines (below). \\
+\texttt{national\_sector\_tariff} & sector, q & the same two variables, import-weighted mean over states. \\
+\texttt{energy\_control} & sector, q & \texttt{energy} $=\sum_{g\in\{211,324\}} a_{gi}\,\Delta_4\ln PPI_{gq}$. \\
+\texttt{io\_input\_shares} & sector, input\_sector & \texttt{input\_sh} $=a_{gi}$: 2017 Use-table purchases of goods
+  sector $g$ by $i$ / $i$'s total intermediate inputs (row T005). Sums to the goods share, 0.39--0.79, not 1. \\
+\texttt{io\_sector\_ratios} & sector & \texttt{inputs\_per\_va} $=II_i/VA_i$ (rows T005/T006). \\
+\bottomrule
+\end{longtable}
+
+\textbf{The state tariff.} A line of $(s,i)$ in base year $b$ is an HS6 $h$ $\times$ partner $c$ pair the state imported
+in $b$. Its rate is the national effective rate $r_{hcq}$ = calculated duties / customs value (USITC DataWeb, imports
+for consumption). With no U.S.\ imports of that line in $q$ the rate falls back, in order, to HS4$\times c$, HS6 all
+partners, HS4 all partners, the line's own last rate. Then
+$t^b_{siq} = \sum_{L_{sb}} \omega_{hi} r_{hcq} / \sum_{L_{sb}} \omega_{hi}$: each line counts once whatever its value.
+
+\chk{\texttt{component\_prices} has 2,600 rows: 50 series (30 PPI, 20 MXP) $\times$ 52 quarters (2014Q1--2026Q4).
+\texttt{component\_wages} has 3,468 rows (51 states $\times$ 34 components $\times$ 2 years).
+Sectors with no MXP component at all: 212, 313TT, 321, 323, 337 (also 113FF, which has no PPI either and so drops out
+of $\theta$).}
+
+\section{Step 1: sector price indexes from component indexes}
+
+For each base year $b$ and each index type $x\in\{\text{ppi},\text{mxp}\}$, weight the component indexes by the state's
+base-year wage mix over the components that have a series of that type:
+\[
+\text{mix\_sh}^x_{skb} = \frac{W_{skb}}{\sum_{k'\in K^x_i}W_{sk'b}}, \qquad
+p^x_{siq} = \sum_{k\in K^x_i}\text{mix\_sh}^x_{skb}\,\ln\text{price}^x_{kq}.
+\]
+\begin{lstlisting}
+use "$PROC/component_wages.dta", clear
+keep if year == `by'
+joinby component using `cidx'                 // component_prices
+keep if index_type == "`kind'"
+bysort state_abbr bea_code q: egen double wages_tot = total(wages)
+gen double mix_sh = wages / wages_tot
+drop if missing(mix_sh)                         // all components zero wages: no index
+gen double c = mix_sh * ln_price
+collapse (sum) l`kind'=c, by(state_abbr bea_code q)   // -> lppi, lmxp
+\end{lstlisting}
+The renormalization is per type: a component with a PPI but no MXP series (e.g.\ 3362) is in the PPI mix and not in
+the MXP mix.
+
+\chk{
+\begin{tabular}{lrrrr}
+\toprule
+ & rows after joinby & dropped (zero wages) & state$\times$sector$\times$q cells \\
+\midrule
+2017 PPI & 79,560 & 1,144 & 57,460 \\
+2017 MXP & 53,040 & 988 & 44,252 \\
+2024 PPI & 79,560 & 936 & 57,512 \\
+2024 MXP & 53,040 & 780 & 44,356 \\
+\bottomrule
+\end{tabular}
+
+Michigan 3361MV, 2017 wages \$bn: 3361 3.172, 3362 0.584, 3363 9.460. PPI mix 0.2400 / 0.0442 / 0.7158; MXP mix
+0.2511 / -- / 0.7489. Component logs 2018Q4: PPI 0.060570, 0.102431, 0.006752; MXP $-$0.014118, --, $-$0.038186.
+Result: \texttt{lppi} = 0.023896, \texttt{lmxp} = $-$0.032143.}
+
+\section{Step 2: import share, weight and price level}
+
+Merge onto the PPI cells (1:1 with MXP, keep all): the base-year mean of state GDP
+$Y_{si}=\frac14\sum_{q\in b}\texttt{gdp\_musd}_{siq}$, base-year imports in \$ millions $I_{si}$, and the tariff of the
+same base year.
+\begin{lstlisting}
+merge 1:1 state_abbr bea_code q using `i_mxp', nogen
+* Y: mean of gdp_musd over the four quarters of `by'
+merge m:1 state_abbr bea_code using `Y', keep(master match) nogen
+merge m:1 state_abbr bea_code using "$PROC/state_imports_by_sector.dta", keep(master match) nogen keepusing(imports_`by')
+gen double I = imports_`by' / 1e6
+merge 1:1 state_abbr bea_code q using "$PROC/state_tariff.dta", keep(master match) nogen keepusing(tariff_`by'lines)
+rename tariff_`by'lines t
+drop if inlist(bea_code, $DROP_THETA)
+drop if inlist(bea_code, $DROP_SEC) | ($DROP_CELL)
+drop if missing(lppi) | missing(t)
+replace Y = 0 if missing(Y)
+replace I = 0 if missing(I)
+replace I = 0 if missing(lmxp)                  // no import price: no import share
+keep if I + Y > 0
+gen double sM = I / (I + Y)
+gen double wt_theta = I + Y
+gen double ltau = ln(1 + t)
+gen double lP = sM * (cond(missing(lmxp), 0, lmxp) + ltau) + (1 - sM) * lppi
+\end{lstlisting}
+\[
+s^M_{si}=\frac{I_{si}}{I_{si}+Y_{si}},\qquad
+\ln P_{siq}=s^M_{si}\big[p^{MXP}_{siq}+\ln(1+t^b_{siq})\big]+(1-s^M_{si})\,p^{PPI}_{siq}.
+\]
+$s^M$ and the weight are fixed within a cell for the whole episode (base-year values).
+
+\chk{
+\begin{tabular}{lrr}
+\toprule
+ & $b=2017$ & $b=2024$ \\
+\midrule
+cells with $Y$ (state$\times$sector) & 1,157 & 1,159 \\
+$\sum Y$ (\$m) & 2,500,000.0 & 3,475,100.0 \\
+$\sum$ \texttt{imports\_}$b$ / $10^6$ (all sectors) & 2,216,274 & 3,100,929 \\
+rows after merges and drops of NY 331 & 57,408 & 57,460 \\
+rows after dropping missing \texttt{lppi} or \texttt{t} & 50,738 & 50,830 \\
+rows after $I+Y>0$ & 50,738 & 50,830 \\
+\bottomrule
+\end{tabular}
+
+Michigan 3361MV:
+\begin{tabular}{lrr}
+ & 2018Q4 ($b$=2017) & 2025Q3 ($b$=2024) \\
+$I$, $Y$ (\$m) & 89,439.16, 35,624.79 & 105,969.80, 37,869.58 \\
+$s^M$, \texttt{wt\_theta} & 0.715147, 125,063.95 & 0.736723, 143,839.38 \\
+$t$, $\ln(1+t)$ & 0.020339, 0.020135 & 0.197556, 0.180282 \\
+\texttt{lppi}, \texttt{lmxp} & 0.023896, $-$0.032143 & 0.162238, 0.055435 \\
+$\ln P$ & $-$0.001780 & 0.216372 \\
+\end{tabular}}
+
+\section{Step 3: four-quarter differences, then splice the episodes}
+
+\begin{lstlisting}
+egen long cellid = group(state_abbr bea_code)
+gen int tq = yq(floor(q/10), mod(q,10))
+xtset cellid tq
+gen double d4_lP   = lP   - L4.lP
+gen double d4_ltau = ltau - L4.ltau
+if `by' == 2017 keep if q <  $SPLIT
+else            keep if q >= $SPLIT
+gen int base_year = `by'
+* append the two base years, then:
+drop if missing(d4_lP) | missing(d4_ltau)
+keep if inrange(q, $Q0, $Q1)
+\end{lstlisting}
+The difference is taken \emph{before} the split is applied, so the 2024 rows of 2024Q4--2025Q3 difference against
+2023Q4--2024Q3 computed on the 2024 lines. Use \texttt{L4.} on a real time index, not \texttt{\_n-4}: a gap in a cell
+must give a missing difference.
+
+\chk{Final panel 46,340 rows: 38,605 with $b=2017$ (2016Q1--2024Q3) and 7,735 with $b=2024$ (2024Q4--2026Q2);
+51 states, 22 sectors (all goods sectors but 113FF), 42 quarters. 2015 has no lag, so the panel starts in 2016Q1.
+Michigan 3361MV 2017Q4: $\ln P=-0.008658$, $\ln(1+t)=0.016985$, giving 2018Q4 $\Delta_4\ln P=0.006877$,
+$\Delta_4\ln(1+t)=0.003151$. 2025Q3: 0.113147 and 0.152365 (2024Q3 on the 2024 lines: $\ln P$ = 0.102750,
+$t$ = 0.028809).}
+
+\section{Step 4: controls and the episode split}
+
+\begin{lstlisting}
+merge m:1 bea_code q using "$PROC/energy_control.dta", keep(master match) nogen
+replace energy = 0 if missing(energy)
+foreach v in d4_ltau energy {
+    gen double `v'_p1 = cond(q <  $SPLIT, `v', 0)
+    gen double `v'_p2 = cond(q >= $SPLIT, `v', 0)
+}
+gen str40 cov_s = cond(inrange(q, 20201, 20214), bea_code + "|" + string(q), "none")
+egen long cov = group(cov_s)                    // one group per sector x quarter in 2020-21, one for the rest
+egen long sec = group(bea_code)
+egen long st  = group(state_abbr)
+\end{lstlisting}
+
+\chk{177 \texttt{cov} groups (22 sectors $\times$ 8 quarters + 1). Unweighted means: $s^M$ 0.32641, $\Delta_4\ln P$
+0.03455, $\Delta_4\ln(1+t)$ 0.01172, energy 0.00179. $\sum$\texttt{wt\_theta} = 203,330,981.4; weighted means
+$\Delta_4\ln P$ 0.030572, $\Delta_4\ln(1+t)$ 0.013974. Michigan 3361MV energy: 0.000122 (2018Q4), $-$0.000053
+(2025Q3).}
+
+\section{Step 5: estimate $\theta$}
+
+\[
+\Delta_4\ln P_{siq}=\sum_{e=1,2}\big[\theta_e\,\Delta_4\ln(1+t_{siq})+\lambda_e E_{iq}\big]\mathbb 1[q\in e]
++\alpha_i+\delta_q+\kappa_s+\gamma^{COVID}_{iq}+\varepsilon_{siq},\quad\text{weights } I_{si}+Y_{si}.
+\]
+\begin{lstlisting}
+reghdfe d4_lP d4_ltau_p1 d4_ltau_p2 energy_p1 energy_p2 [aw=wt_theta], ///
+    absorb(sec q cov st) vce(cluster sec) keepsingletons
+reghdfe d4_lP d4_ltau_p1 d4_ltau_p2 energy_p1 energy_p2 [aw=wt_theta], ///
+    absorb(sec q cov st) vce(cluster sec st) keepsingletons
+* pooled: d4_ltau energy in place of the _p1/_p2 pairs
+\end{lstlisting}
+Kish effective sample size of the weights: $(\sum w)^2/\sum w^2$ over the estimation sample.
+
+\chk{$N$ = 46,340, 22 sector clusters, Kish $N$ = 5,505.18. SE by sector [sector and state]; $t$ one-way / two-way.
+
+\begin{tabular}{llrrr}
+\toprule
+Spec & Regressor & $b$ & SE [SE] & $t$ \\
+\midrule
+pooled & $\Delta_4\ln(1+t)$ & 0.97880 & 0.26061 [0.25739] & 3.76 / 3.80 \\
+pooled & energy & 1.35602 & 0.50477 [0.46912] & 2.69 / 2.89 \\
+by episode & $\theta_1$ & 0.94160 & 0.20539 [0.17983] & 4.58 / 5.24 \\
+by episode & $\theta_2$ & 0.93089 & 0.28093 [0.27655] & 3.31 / 3.37 \\
+by episode & $\lambda_1$ & 1.31838 & 0.51087 [0.47459] & 2.58 / 2.78 \\
+by episode & $\lambda_2$ & 1.99819 & 0.39867 [0.37340] & 5.01 / 5.35 \\
+\bottomrule
+\end{tabular}
+
+Within $R^2$: 0.4641 pooled, 0.4695 by episode.}
+
+\section{Step 6: tariff changes and the fitted input cost}
+
+For each episode, on the full state $\times$ sector $\times$ quarter grid (51 $\times$ 23 $\times$ 46 quarters,
+2015Q1--2026Q2):
+\[
+dl_{sgq}=\ln(1+t^b_{sgq})-\ln\!\Big(1+\tfrac14\textstyle\sum_{q'\in b}t^b_{sgq'}\Big),
+\]
+and where the state has no base-year lines in $g$ (missing $dl$), the same change in the national sector tariff
+(\texttt{natfill} = 1); otherwise 0. Then, with the episode's $\hat\theta_e$:
+\[
+\text{cost\_va}_{siq}=\frac{II_i}{VA_i}\sum_g a_{gi}\,\hat\theta_e\,dl_{sgq}.
+\]
+\begin{lstlisting}
+bysort state_abbr bea_code: egen double tb = mean(cond(floor(q/10) == `by', tariff_`by'lines, .))
+gen double dl = ln(1 + tariff_`by'lines) - ln(1 + tb)
+gen byte natfill = missing(dl)
+replace dl = dln if missing(dl)                 // national change, built the same way
+replace dl = 0 if missing(dl)
+rename bea_code input_sector
+joinby input_sector using "$PROC/io_input_shares.dta"
+gen double c = input_sh * `theta`e'' * dl
+collapse (sum) c, by(state_abbr bea_code q)
+merge m:1 bea_code using "$PROC/io_sector_ratios.dta", keep(match) nogen keepusing(inputs_per_va)
+gen double cost_va = c * inputs_per_va
+\end{lstlisting}
+Both episodes are computed over every quarter; each later stage keeps its episode's window. \texttt{cost\_va} enters
+$\beta$ as a control and the burden as $-\hat\phi_e\,\text{cost\_va}$.
+
+\chk{\texttt{tariff\_changes} and \texttt{fitted\_cost}: 53,958 rows per episode (107,916), 23 sectors.
+\texttt{natfill} share 0.17\% (2018--19), 0 (2025--26). Mean $dl$: 0.02383 (2018--19), 0.00519 (2025--26); mean
+\texttt{cost\_va}: 0.02511 and 0.00483. Mean \texttt{cost\_va} at the window ends: 0.02301 (2018--19, 2019Q4), 0.08267
+(2025--26, 2026Q2).
+
+Michigan 3361MV ($II/VA$ = 2.75284):
+\begin{tabular}{lrrrrr}
+\toprule
+$g$ & $a_{gi}$ & $dl$ 2019Q4 & $a\,dl$ & $dl$ 2026Q2 & $a\,dl$ \\
+\midrule
+331 & 0.09174 & 0.07195 & 0.00660 & 0.23707 & 0.02175 \\
+3361MV & 0.39483 & 0.00841 & 0.00332 & 0.11139 & 0.04398 \\
+332 & 0.05394 & 0.01919 & 0.00104 & 0.21404 & 0.01154 \\
+333 & 0.05848 & 0.01333 & 0.00078 & 0.09742 & 0.00570 \\
+326 & 0.04268 & 0.01291 & 0.00055 & 0.08347 & 0.00356 \\
+$\sum_g$ & & & 0.014151 & & 0.094329 \\
+\texttt{cost\_va} & & & 0.036682 & & 0.241726 \\
+\bottomrule
+\end{tabular}
+
+Base-year mean tariffs: 0.0167863 (2017 lines, 2017), 0.0281693 (2024 lines, 2024).}
+
+\section{Pitfalls}
+
+\begin{enumerate}\itemsep0pt
+\item \textbf{Mixing base years.} The tariff, imports, wages and GDP all come from the episode's base year. A 2025 row
+  built from 2017 lines (or the reverse) is wrong.
+\item \textbf{Differencing across the split.} Compute $\Delta_4$ within each base year's full series, then keep its
+  side of 2024Q4.
+\item \textbf{Dropping no-MXP cells.} Set $I=0$ (so $s^M=0$) where \texttt{lmxp} is missing and treat the missing
+  \texttt{lmxp} as 0 in $\ln P$; do not drop those rows.
+\item \textbf{Renormalizing the mix once.} PPI and MXP weights are each renormalized over the components with that
+  series.
+\item \textbf{Units.} \texttt{gdp\_musd} is \$ millions; \texttt{imports\_}$b$ is dollars (divide by $10^6$). A unit
+  mismatch moves every $s^M$.
+\item \textbf{Rescaling input shares.} $\sum_g a_{gi}<1$ on purpose; rescaling to 1 overstates the cost by
+  1.3--2.6$\times$.
+\item \textbf{Weights.} \texttt{aweight} on $I+Y$; unweighted estimates differ.
+\item \textbf{The fixed effects.} Sector, quarter, state and the COVID sector$\times$quarter groups; the COVID groups
+  are absorbed alongside quarter, not instead of it.
+\end{enumerate}
+
+\end{document}
