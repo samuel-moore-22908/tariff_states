@@ -56,10 +56,8 @@ rename component p
 tempfile ref_component_prefix
 save `ref_component_prefix'
 
-
-
 * ##################################################################################################################
-* TARIFFS  (paper: Data / Tariffs; appendix: HS6 to industry, the state tariff)
+* TARIFFS  (paper: Data / Tariffs; appendix: HS6 to industry, the state tariff) -- GOOD -SM 
 * ##################################################################################################################
 
 ** find quarterly national effective tariffs from the USITC data
@@ -71,42 +69,41 @@ save `ref_component_prefix'
 * Input    data/raw/usitc/tariffs_{year}.csv, 2015-2026, monthly
 * Read by  national duties by HS6 x partner (next blocks)
 tempfile usitc_by_quarter usitc_months_seen
+
+qui import delimited using "$RAW/usitc/effective_tariffs_hs6.csv", clear  encoding(utf-8)
+
+tostring hs6, replace 
+replace hs6 = "0" + hs6 if strlen(hs6) == 5 
+
 local first 1
 forvalues y = 2015/2026 {
-    qui import delimited using "$RAW/usitc/tariffs_`y'.csv", clear stringcols(3 4) varnames(1) asdouble encoding(utf-8)
-    qui gen int q = year*10 + floor((month-1)/3) + 1
-    * note which months are present, to count months per quarter
-    preserve
-    qui keep q month
-    qui duplicates drop
-    * temp usitc_months_seen: the months present in each year's file, appended year by year -> months per quarter
-    if `first' qui save `usitc_months_seen'
-    else {
-        qui append using `usitc_months_seen'
-        qui save `usitc_months_seen', replace
-    }
-    restore
-    * add up the months of each quarter
-    qui collapse (sum) customs_value_usd duties_usd=calc_duty_usd, by(q hs6 country)
-    * temp usitc_by_quarter: this year's duties and value by HS6 x partner x quarter, appended -> saved below
-    if `first' qui save `usitc_by_quarter'
-    else {
-        qui append using `usitc_by_quarter'
-        qui save `usitc_by_quarter', replace
-    }
-    local first 0
-    di as txt "  USITC `y' read"
+	
+	preserve 
+		keep if year == `y'
+		qui gen int q = year*10 + floor((month-1)/3) + 1
+		* add up the months of each quarter
+		qui collapse (sum) customs_value_usd duties_usd=calc_duty_usd, by(q hs6 country)
+		* temp usitc_by_quarter: this year's duties and value by HS6 x partner x quarter, appended -> saved below
+		if `first' qui save `usitc_by_quarter'
+		else {
+			qui append using `usitc_by_quarter'
+			qui save `usitc_by_quarter', replace
+		}
+		local first 0
+		di as txt "  USITC `y' read"
+	restore 	
 }
-use `usitc_months_seen', clear
-collapse (count) months=month, by(q)
-* save usitc_months_per_quarter.dta: months of data per quarter -> not read later (a check)
-save "$PROC/usitc_months_per_quarter.dta", replace
+
 use `usitc_by_quarter', clear
-compress
 * save usitc_duties_hs6_partner.dta: duties and value by HS6 x DataWeb partner x quarter -> national duties
 save "$PROC/usitc_duties_hs6_partner.dta", replace
 
-* ============================================================================ partner country codes
+keep country 
+duplicates drop 
+
+save "$RAW/usitc/countries_dataweb", replace 
+
+* ============================================================================ partner country codes - GOOD-SM 
 * Output   partner_country_codes.dta: one row per DataWeb partner name
 *            country    partner name as spelled in USITC DataWeb
 *            cty_code   Census country code (the code used in the Census state trade files)
@@ -122,7 +119,9 @@ keep k cty_code
 * temp census_country_names: Census country name -> code -> matched to DataWeb names below
 tempfile census_country_names
 save `census_country_names'
-import delimited using "$RAW/usitc/countries_dataweb.csv", clear stringcols(_all) varnames(1) asdouble encoding(utf-8)
+
+
+use "$RAW/usitc/countries_dataweb", clear 
 * DataWeb names: strip accents, upper-case, then hand-match the names Census spells differently
 gen k = ustrnormalize(country, "nfkd")
 replace k = ustrregexra(k, "[^\x00-\x7F]", "")
@@ -156,7 +155,7 @@ use "$PROC/usitc_duties_hs6_partner.dta", clear
 merge m:1 country using "$PROC/partner_country_codes.dta", keep(match) nogen
 * several DataWeb names can share one Census code: add them up
 collapse (sum) customs_value_usd duties_usd, by(q hs6 cty_code)
-keep if customs_value_usd > 0 & inrange(q, 20141, $Q1)
+keep if customs_value_usd > 0 & inrange(q, 20141, 20262)
 * save national_duties_hs6_partner.dta: duties and value by HS6 x Census partner x quarter -> state tariff
 save "$PROC/national_duties_hs6_partner.dta", replace
 
@@ -184,8 +183,10 @@ foreach by in 2017 2024 {
     }
     di as txt "  state imports `by' read"
 }
+
+** HS6 --> BEA sector crosswalk. matches HS6 then HS4, then HS2 GOOD -SM 
+
 use `state_imports_all', clear
-compress
 * save state_imports_hs6_partner.dta: state imports by HS6 x partner x base year -> state imports by sector, state tariff lines
 save "$PROC/state_imports_hs6_partner.dta", replace
 
@@ -229,8 +230,8 @@ keep hs6 bea_code xw_sh
 append using `xw_hs4_fallback'
 append using `xw_hs6_direct'
 * temp hs6_to_sector_xw: HS6 -> sector shares (xw_sh) for every state-import code -> state imports by sector, state tariff lines
-tempfile hs6_to_sector_xw
-save `hs6_to_sector_xw'
+
+save "$PROC/hs6_to_sector_xw", replace 
 
 * ============================================================================ state imports by sector
 * Output   state_imports_by_sector.dta: one row per state x sector
@@ -241,12 +242,14 @@ save `hs6_to_sector_xw'
 use "$PROC/state_imports_hs6_partner.dta", clear
 collapse (sum) imports_usd, by(state_abbr year hs6)
 * split each HS6 code's imports across its sectors by xw_sh
-joinby hs6 using `hs6_to_sector_xw'
+joinby hs6 using "$PROC/hs6_to_sector_xw"
 replace imports_usd = imports_usd * xw_sh
 collapse (sum) imports_=imports_usd, by(state_abbr bea_code year)
 reshape wide imports_, i(state_abbr bea_code) j(year)
 * save state_imports_by_sector.dta: imports_2017, imports_2024 by state x sector -> 01_theta, national sector tariff
 save "$PROC/state_imports_by_sector.dta", replace
+
+* GOOD -SM 
 
 * ============================================================================ state tariff lines (wt_line)
 * Output   state_tariff_lines.dta: one row per state x base year x sector x HS6 x partner (a "line")
@@ -259,12 +262,13 @@ use "$PROC/state_imports_hs6_partner.dta", clear
 * one row per line the state imported (import value is dropped: each line counts once)
 keep state_abbr year hs6 cty_code
 duplicates drop
-joinby hs6 using `hs6_to_sector_xw'
+joinby hs6 using "$PROC/hs6_to_sector_xw"
 rename xw_sh wt_line
 keep state_abbr year bea_code hs6 cty_code wt_line
-compress
 * save state_tariff_lines.dta: the state's lines and wt_line -> state tariff
 save "$PROC/state_tariff_lines.dta", replace
+
+* GOOD -SM 
 
 * ============================================================================ state tariff
 * Output   state_tariff.dta: one row per state x sector x quarter, $Q0-$Q1
@@ -278,6 +282,8 @@ save "$PROC/state_tariff_lines.dta", replace
 * Read by  01_theta (regressor, price index, tariff changes); 02_beta (regressor); national sector tariff
 * Mata: fillmat puts rates in an id x quarter matrix; fallback applies the rate fallbacks; linemean takes the
 * weighted mean over each state-sector's lines
+
+/*
 mata:
 real matrix fillmat(real scalar n, real scalar nq)
 {
@@ -335,12 +341,14 @@ real matrix linemean(real matrix RATE, real colvector cid, real colvector gid, r
 }
 end
 
+*/ 
+
 foreach by in 2017 2024 {
     * this base year's lines
     use "$PROC/state_tariff_lines.dta", clear
     keep if year == `by'
     drop year
-    gen str4 hs4 = substr(hs6, 1, 4)
+    gen hs4 = substr(hs6, 1, 4)
     * temp lines_base_year: this base year's lines (state, sector, HS6, partner, wt_line) -> the line mean below
     tempfile lines_base_year
     save `lines_base_year'
@@ -419,7 +427,7 @@ foreach by in 2017 2024 {
     mata: st_store(., "tariff_`by'lines", vec(T'))
     mata: mata drop T
     merge m:1 qi using `quarter_index', keep(match) nogen
-    keep if inrange(q, $Q0, $Q1) & !missing(tariff_`by'lines)
+    keep if inrange(q, 20151, 20262) & !missing(tariff_`by'lines)
     keep state_abbr bea_code q tariff_`by'lines
     * temp state_tariff_`by': the state tariff on this base year's lines -> merged into state_tariff.dta below
     tempfile state_tariff_`by'
@@ -427,9 +435,12 @@ foreach by in 2017 2024 {
     di as txt "  state tariff on `by' lines done"
 }
 use `state_tariff_2017', clear
+
 merge 1:1 state_abbr bea_code q using `state_tariff_2024', nogen
 * save state_tariff.dta: tariff_2017lines, tariff_2024lines by state x sector x quarter -> 01_theta, 02_beta, national sector tariff
 save "$PROC/state_tariff.dta", replace
+
+* GOOD - SM 
 
 * ============================================================================ national sector tariff
 * Output   national_sector_tariff.dta: one row per sector x quarter
@@ -451,302 +462,6 @@ keep bea_code q tariff_2017lines tariff_2024lines
 * save national_sector_tariff.dta: import-weighted national tariff by sector x quarter -> 01_theta, 06_fit
 save "$PROC/national_sector_tariff.dta", replace
 
-
-* ##################################################################################################################
-* RETALIATION  (paper: Data / Retaliation; appendix: retaliatory tariffs, export intensity)
-* ##################################################################################################################
-
-* ============================================================================ retaliatory tariffs
-* Output   retaliatory_tariffs_hs6_partner.dta: one row per HS6 x Census partner code x quarter
-*            ret_tariff_pp   retaliatory tariff on U.S. exports (percentage points); hs6 = "ALL" holds a partner's
-*                            across-the-board rate
-* Input    data/raw/retaliation/retaliation_lines.csv (one row per measure: partner, tariff line, rate, start, end),
-*          data/raw/retaliation/ita_matrix_lines.csv (China's tariff lines)
-* Read by  retaliation exposure
-* Monthly HS6 rate = sum over the measures on the HS6's lines of rate x (days in force in the month / days in the
-* month) / number of lines in the HS6 (China: every line in any list or the ITA matrix; other partners: the listed
-* lines). China's across-the-board 2025 rates are added to every HS6 row with a listed measure that month and kept
-* as their own row (hs6 "ALL"). Quarterly rate = sum of the monthly rates / 3 (months without a measure are zero).
-import delimited using "$RAW/retaliation/ita_matrix_lines.csv", clear stringcols(_all) varnames(1) asdouble
-keep if partner == "China"
-keep line
-* temp china_ita_lines: China's ITA tariff lines -> China's line count per HS6
-tempfile china_ita_lines
-save `china_ita_lines'
-import delimited using "$RAW/retaliation/retaliation_lines.csv", clear stringcols(_all) varnames(1) asdouble
-destring rate, replace
-gen ds = date(start, "YMD")
-gen de = date(end, "YMD")
-format ds de %td
-* temp ret_measures: every retaliatory measure with its dates -> expanded to months below
-tempfile ret_measures
-save `ret_measures'
-* lines per HS6: China, every line in any list or the ITA matrix; other partners, their listed lines
-keep if line != "ALL"
-keep partner line
-duplicates drop
-preserve
-keep if partner == "China"
-keep line
-append using `china_ita_lines'
-duplicates drop
-gen partner = "China"
-* temp china_lines: China's lines (lists and ITA) -> line counts per HS6
-tempfile china_lines
-save `china_lines'
-restore
-keep if partner != "China"
-append using `china_lines'
-gen hs6 = substr(line, 1, 6)
-gen byte one = 1
-collapse (sum) n6=one, by(partner hs6)
-* temp lines_per_hs6: number of tariff lines per partner x HS6 -> HS6 rate = sum over lines / lines
-tempfile lines_per_hs6
-save `lines_per_hs6'
-* expand each measure over the months it is in force
-use `ret_measures', clear
-replace ds = max(ds, td(01jan2015))
-replace de = min(de, td(31oct2026))
-drop if ds > de
-gen int m0 = mofd(ds)
-gen int m1 = mofd(de)
-gen long id = _n
-expand m1 - m0 + 1
-bysort id: gen int ym = m0 + _n - 1
-format ym %tm
-gen int fd = dofm(ym)
-gen int ld = dofm(ym + 1) - 1
-gen int days = min(de, ld) - max(ds, fd) + 1
-gen int ndays = ld - fd + 1
-gen double r = rate * days / ndays
-gen hs6 = cond(line == "ALL", "ALL", substr(line, 1, 6))
-preserve
-keep if hs6 == "ALL"
-collapse (sum) all=r, by(partner ym)
-* temp ret_across_board_monthly: across-the-board rates by partner x month -> added to each HS6, kept as hs6 ALL
-tempfile ret_across_board_monthly
-save `ret_across_board_monthly'
-restore
-drop if hs6 == "ALL"
-merge m:1 partner hs6 using `lines_per_hs6', keep(match) nogen
-replace r = r / n6
-collapse (sum) r, by(partner hs6 ym)
-merge m:1 partner ym using `ret_across_board_monthly', keep(master match) nogen
-replace r = r + cond(missing(all), 0, all)
-drop all
-append using `ret_across_board_monthly'
-replace hs6 = "ALL" if missing(r)
-replace r = all if hs6 == "ALL"
-drop all
-* partner -> Census country codes (EU: the 28 member states)
-gen str60 ctys = ""
-replace ctys = "5700" if partner == "China"
-replace ctys = "1220" if partner == "Canada"
-replace ctys = "5330" if partner == "India"
-replace ctys = "4890" if partner == "Turkey"
-replace ctys = "4621" if partner == "Russia"
-replace ctys = "4330 4231 4870 4791 4910 4351 4099 4470 4050 4279 4280 4840 4370 4190 4759 4490 4510 4239 4730 4210 4550 4710 4850 4359 4792 4700 4010 4120" if partner == "EU"
-gen byte nc = wordcount(ctys)
-expand nc
-bysort partner hs6 ym: gen int cty_code = real(word(ctys, _n))
-gen int q = year(dofm(ym))*10 + quarter(dofm(ym))
-collapse (sum) r, by(hs6 cty_code q)
-replace r = r / 3
-rename r ret_tariff_pp
-* save retaliatory_tariffs_hs6_partner.dta: ret_tariff_pp by HS6 x partner x quarter -> retaliation exposure
-save "$PROC/retaliatory_tariffs_hs6_partner.dta", replace
-
-* ============================================================================ state exports
-* Output   state_exports_hs6_partner.dta: one row per state x HS6 x partner x base year (2017, 2024)
-*            exports_usd   the state's exports over the year ($)
-*          state_exports_naics4.dta: one row per state x NAICS-4 industry x quarter, 2015-2026
-*            exports_usd   the state's exports ($), HS6 split across NAICS-4 industries by the export crosswalk share
-* Input    data/raw/census_exports/exp_{ST}_{year}.csv; hs6_naics4_export_shares.dta (00a)
-* Read by  retaliation exposure (base-year export shares; NAICS-4 exports); 03_psi (outcome, through the exposure file)
-cap confirm file "$PROC/state_exports_naics4.dta"
-local have_x = (_rc == 0)
-cap confirm file "$PROC/state_exports_hs6_partner.dta"
-local have_x = `have_x' & (_rc == 0)
-if !`have_x' | "$REBUILD" == "1" {
-tempfile exports_base_years exports_naics4_all
-local fb 1
-local fx 1
-forvalues y = 2015/2026 {
-    foreach st of local STATES {
-        cap confirm file "$RAW/census_exports/exp_`st'_`y'.csv"
-        if _rc continue
-        qui import delimited using "$RAW/census_exports/exp_`st'_`y'.csv", clear stringcols(1 2 4) varnames(1) asdouble
-        * countries only (codes 1000-7999; others are regions and totals), positive values
-        qui keep if ustrregexm(cty_code, "^[1-7][0-9]{3}$")
-        qui rename val exports_usd
-        qui keep if exports_usd > 0 & !missing(exports_usd)
-        qui destring cty_code, replace
-        qui gen int q = real(substr(ym, 1, 4))*10 + floor((real(substr(ym, 6, 2)) - 1)/3) + 1
-        qui gen state_abbr = "`st'"
-        * base years: keep the HS6 x partner detail (for the export shares in the exposure)
-        if inlist(`y', 2017, 2024) {
-            preserve
-            qui collapse (sum) exports_usd, by(state_abbr hs6 cty_code)
-            qui gen int year = `y'
-            * temp exports_base_years: base-year exports by HS6 x partner, appended state by state
-            if `fb' qui save `exports_base_years'
-            else {
-                qui append using `exports_base_years'
-                qui save `exports_base_years', replace
-            }
-            local fb 0
-            restore
-        }
-        * every year: split HS6 exports across NAICS-4 industries by xw_sh, sum by quarter
-        qui joinby hs6 using "$PROC/hs6_naics4_export_shares.dta"
-        qui gen double x = exports_usd * xw_sh
-        qui collapse (sum) exports_usd=x, by(state_abbr naics4 q)
-        * temp exports_naics4_all: exports by NAICS-4 x quarter, appended by state and year
-        if `fx' qui save `exports_naics4_all'
-        else {
-            qui append using `exports_naics4_all'
-            qui save `exports_naics4_all', replace
-        }
-        local fx 0
-    }
-    di as txt "  exports `y' read"
-}
-use `exports_base_years', clear
-compress
-* save state_exports_hs6_partner.dta: base-year exports by state x HS6 x partner -> retaliation exposure (export shares)
-save "$PROC/state_exports_hs6_partner.dta", replace
-use `exports_naics4_all', clear
-collapse (sum) exports_usd, by(state_abbr naics4 q)
-* save state_exports_naics4.dta: exports by state x NAICS-4 x quarter -> retaliation exposure
-save "$PROC/state_exports_naics4.dta", replace
-}
-
-* ============================================================================ retaliation exposure
-* Output   retaliation_exposure_naics4.dta: one row per state x NAICS-4 industry x quarter
-*          retaliation_exposure_sector.dta: one row per state x sector x quarter
-*            ret_exposure_2017lines   exposure to retaliation on the state's 2017 exports [R_siq, 2018-19 episode]
-*            ret_exposure_2024lines   the same on its 2024 exports                       [R_siq, 2025-26 episode]
-*            exports_usd              the state's exports in the industry / sector that quarter ($) [X_siq]
-* How      NAICS-4: sum over (HS6, partner) of the state's base-year export share within the industry x
-*          ln(1 + retaliatory rate / 100). Only pairs that ever face a positive rate (or partners with an
-*          across-the-board rate) enter. Sector: mean of its NAICS-4 exposures weighted by base-year exports.
-* Input    retaliatory_tariffs_hs6_partner.dta, state_exports_hs6_partner.dta, state_exports_naics4.dta,
-*          hs6_naics4_export_shares.dta (00a)
-* Read by  03_psi (regressor, outcome, fitted retaliation); export intensity; 06_fit (figure)
-* which (HS6, partner) pairs ever face a retaliatory tariff (hit), which partners have an across-the-board rate (allc)
-use "$PROC/retaliatory_tariffs_hs6_partner.dta", clear
-keep if ret_tariff_pp > 0
-preserve
-keep if hs6 == "ALL"
-keep cty_code
-duplicates drop
-gen byte allc = 1
-* temp partners_across_board: partners with an across-the-board rate -> keep all their pairs
-tempfile partners_across_board
-save `partners_across_board'
-restore
-keep if hs6 != "ALL"
-keep hs6 cty_code
-duplicates drop
-gen byte hit = 1
-* temp pairs_ever_hit: HS6 x partner pairs that ever face a rate -> keep only these pairs
-tempfile pairs_ever_hit
-save `pairs_ever_hit'
-* the quarters to compute; the across-the-board rates as their own table (rall)
-use "$PROC/state_exports_naics4.dta", clear
-levelsof q, local(QS)
-use "$PROC/retaliatory_tariffs_hs6_partner.dta", clear
-keep if hs6 == "ALL"
-rename ret_tariff_pp ret_tariff_all_pp
-drop hs6
-* temp ret_across_board: across-the-board rate by partner x quarter -> fills pairs without a line rate
-tempfile ret_across_board
-save `ret_across_board'
-
-foreach by in 2017 2024 {
-    local k = cond(`by' == 2017, "ret_exposure_2017lines", "ret_exposure_2024lines")
-    * the state's base-year export share of each (HS6, partner) within NAICS-4 j
-    use "$PROC/state_exports_hs6_partner.dta", clear
-    keep if year == `by'
-    joinby hs6 using "$PROC/hs6_naics4_export_shares.dta"
-    gen double v = exports_usd * xw_sh
-    bysort state_abbr naics4: egen double tv = total(v)
-    gen double sh = v / tv
-    keep state_abbr naics4 hs6 cty_code sh
-    * temp export_shares: the state's base-year export share of each HS6 x partner within its NAICS-4 -> exposure
-    tempfile export_shares
-    save `export_shares'
-    keep state_abbr naics4
-    duplicates drop
-    * temp state_naics4_cells: every state x NAICS-4 with base-year exports -> exposure 0 where nothing is hit
-    tempfile state_naics4_cells
-    save `state_naics4_cells'
-    use `export_shares', clear
-    merge m:1 hs6 cty_code using `pairs_ever_hit', keep(master match) nogen
-    merge m:1 cty_code using `partners_across_board', keep(master match) nogen
-    keep if hit == 1 | allc == 1
-    drop hit allc
-    * temp export_shares_hit: shares of the pairs that ever face retaliation -> the quarter loop
-    tempfile export_shares_hit
-    save `export_shares_hit'
-    * each quarter: exposure = sum of share x ln(1 + rate/100); a pair without a measure that quarter adds zero
-    tempfile exposure_quarters
-    local first 1
-    foreach qq of local QS {
-        use `export_shares_hit', clear
-        gen int q = `qq'
-        qui merge m:1 hs6 cty_code q using "$PROC/retaliatory_tariffs_hs6_partner.dta", keep(master match) nogen
-        qui merge m:1 cty_code q using `ret_across_board', keep(master match) nogen
-        replace ret_tariff_pp = ret_tariff_all_pp if missing(ret_tariff_pp)
-        replace ret_tariff_pp = 0 if missing(ret_tariff_pp)
-        gen double c = sh * ln(1 + ret_tariff_pp/100)
-        qui collapse (sum) `k'=c, by(state_abbr naics4)
-        qui merge 1:1 state_abbr naics4 using `state_naics4_cells', nogen
-        qui replace `k' = 0 if missing(`k')
-        qui gen int q = `qq'
-        * temp exposure_quarters: this quarter's NAICS-4 exposure, appended quarter by quarter
-        if `first' qui save `exposure_quarters'
-        else {
-            qui append using `exposure_quarters'
-            qui save `exposure_quarters', replace
-        }
-        local first 0
-    }
-    use `exposure_quarters', clear
-    * temp exposure_`by': NAICS-4 exposure on this base year's exports -> merged below
-    tempfile exposure_`by'
-    save `exposure_`by''
-}
-use `exposure_2017', clear
-merge 1:1 state_abbr naics4 q using `exposure_2024', nogen
-merge 1:1 state_abbr naics4 q using "$PROC/state_exports_naics4.dta", keep(master match) nogen
-* save retaliation_exposure_naics4.dta: exposure and exports by state x NAICS-4 x quarter -> sector exposure below
-save "$PROC/retaliation_exposure_naics4.dta", replace
-
-* NAICS-4 -> sector (4- then 3-digit component prefix); sector exposure = base-year export-weighted mean of the
-* NAICS-4 exposures; sector exports = sum over the sector's NAICS-4 industries
-use "$PROC/retaliation_exposure_naics4.dta", clear
-gen p = naics4
-merge m:1 p using `ref_component_prefix', keep(master match) nogen
-rename bea_code b4
-replace p = substr(naics4, 1, 3)
-merge m:1 p using `ref_component_prefix', keep(master match) nogen
-replace bea_code = b4 if b4 != ""
-drop b4 p
-keep if bea_code != ""
-replace exports_usd = 0 if missing(exports_usd)
-foreach by in 2017 2024 {
-    local k = cond(`by' == 2017, "ret_exposure_2017lines", "ret_exposure_2024lines")
-    bysort state_abbr naics4: egen double wb`by' = total(cond(floor(q/10) == `by', exports_usd, 0))
-    gen double rw`by' = `k' * wb`by'
-}
-collapse (sum) exports_usd rw2017 rw2024 wb2017 wb2024, by(state_abbr bea_code q)
-* (a missing exposure contributes nothing to the numerator, as in the original pipeline)
-gen double ret_exposure_2017lines = rw2017 / wb2017 if wb2017 > 0
-gen double ret_exposure_2024lines = rw2024 / wb2024 if wb2024 > 0
-keep state_abbr bea_code q exports_usd ret_exposure_2017lines ret_exposure_2024lines
-* save retaliation_exposure_sector.dta: exposure and exports by state x sector x quarter -> 03_psi, export intensity, 06_fit
-save "$PROC/retaliation_exposure_sector.dta", replace
 
 
 * ##################################################################################################################
@@ -786,6 +501,8 @@ drop cellid tq
 keep bea_code q va_nominal_musd ln_va_nominal ln_va_real d4_ln_va_nominal d4_ln_va_real
 * save national_value_added.dta: national value added by sector x quarter -> state GDP, 02_beta
 save "$PROC/national_value_added.dta", replace
+
+* GOOD -SM 
 
 ** import and clean annual QCEW. use NAICS --> NIPA crosswalk (limited to goods)
 ** Feeds into state level industry weights
@@ -922,9 +639,12 @@ drop cellid y0 w0 growth wnat prelim pfill parent
 * keep the goods cells of the crosswalk
 merge m:1 own_code industry_code using `ref_cell_keys', keep(match) nogen
 tab wage_fill
-compress
 * save qcew_annual_cells.dta: wages (filled) and employment by state x NAICS cell x year -> wage shares, employment, component wages
 save "$PROC/qcew_annual_cells.dta", replace
+
+* GOOD -SM 
+
+
 
 ** Find state level wage shares for each industry. This will eventually help us weight
 ** national GDP data to the state level
@@ -945,6 +665,8 @@ keep state_abbr bea_code year wages any_supp wage_sh
 * save state_wage_shares.dta: wage_sh by state x sector x year -> state GDP, export intensity, 02_beta
 save "$PROC/state_wage_shares.dta", replace
 
+* GOOD - SM  
+
 * ============================================================================ state GDP
 * Output   state_gdp.dta: one row per state x sector x quarter, $Q0-$Q1
 *            gdp_musd   state sector value added = national value added x the state's previous-year wage share
@@ -956,7 +678,7 @@ use "$PROC/national_value_added.dta", clear
 keep bea_code q va_nominal_musd
 gen int year = floor(q/10) - 1                       // previous year's wage shares
 joinby bea_code year using "$PROC/state_wage_shares.dta"
-keep if wage_sh > 0 & inrange(q, $Q0, $Q1)
+keep if wage_sh > 0
 replace year = floor(q/10)
 gen double gdp_musd = va_nominal_musd * wage_sh * 1e3
 gen double ln_gdp = ln(gdp_musd)
@@ -964,17 +686,31 @@ keep state_abbr bea_code q gdp_musd ln_gdp va_nominal_musd wage_sh
 * save state_gdp.dta: gdp_musd by state x sector x quarter -> 01_theta, 02_beta
 save "$PROC/state_gdp.dta", replace
 
+* >>> ADDED FOR BETA ============================================================ lagged value added (wt_va)
+* Output   value_added_lagged.dta: one row per state x sector x year
+*            wt_va   the state-sector's value added in the previous year: mean of gdp_musd over that year's four
+*                    quarters ($ millions, SAAR); beta's regression weight
+* Input    state_gdp.dta
+* Read by  02_beta (weight wt_beta)
+use "$PROC/state_gdp.dta", clear
+gen int year = floor(q/10) + 1                       // year y gets year y-1's value added
+collapse (mean) wt_va=gdp_musd, by(state_abbr bea_code year)
+keep if wt_va > 0 & !missing(wt_va)
+* save value_added_lagged.dta: wt_va by state x sector x year -> 02_beta
+save "$PROC/value_added_lagged.dta", replace
+* <<< END ADDED FOR BETA
+
+* GOOD - SM  
+
 * ============================================================================ QCEW quarterly cells
 * Output   qcew_quarterly_cells.dta: one row per state x NAICS component x quarter, 2015Q1-$Q1, private ownership
 *            month1-3_emplvl              employment in each month of the quarter
 *            oty_month1-3_emplvl_chg      published change from the same month a year earlier
-*            total_qtrly_wages            total wages paid in the quarter ($)
-*            oty_total_qtrly_wages_chg    published change from the same quarter a year earlier ($)
 *            disclosure_code              "N" = suppressed
 *          naics4_universe.dta: naics4, the private NAICS-4 goods industries that appear in QCEW (used to collapse
 *            the input-output table)
 * Input    data/raw/qcew/{year}q{quarter}_{fips}000.csv
-* Read by  employment; state quarterly wage shares; input-output
+* Read by  employment; input-output
 cap confirm file "$PROC/qcew_quarterly_cells.dta"
 local have_q = (_rc == 0)
 cap confirm file "$PROC/naics4_universe.dta"
@@ -984,15 +720,18 @@ tempfile qcew_quarterly_raw naics4_seen
 local first 1
 forvalues y = 2015/2026 {
     forvalues k = 1/4 {
-        if `y'*10 + `k' > $Q1 continue
+        if `y'*10 + `k' > 20262 continue
         foreach f of local FIPS {
             cap confirm file "$RAW/qcew/`y'q`k'_`f'000.csv"
             if _rc continue
             qui import delimited using "$RAW/qcew/`y'q`k'_`f'000.csv", clear stringcols(_all) varnames(1) asdouble
             qui keep if own_code == "5"
+            * >>> ADDED FOR BETA: quarterly wages and their over-the-year change (for state_quarterly_wage_shares).
+            * >>> An existing qcew_quarterly_cells.dta lacks them: run this file once with global REBUILD 1.
             qui keep own_code industry_code agglvl_code disclosure_code month1_emplvl month2_emplvl month3_emplvl ///
                 oty_month1_emplvl_chg oty_month2_emplvl_chg oty_month3_emplvl_chg ///
                 total_qtrly_wages oty_total_qtrly_wages_chg
+            * <<< END ADDED FOR BETA
             preserve
             qui keep if agglvl_code == "56" & inlist(substr(industry_code, 1, 2), "11", "21", "31", "32", "33")
             qui keep industry_code
@@ -1027,11 +766,11 @@ save "$PROC/naics4_universe.dta", replace
 use `qcew_quarterly_raw', clear
 merge m:1 fips using `ref_states', keep(match) nogen keepusing(state_abbr)
 drop fips
-compress
-* save qcew_quarterly_cells.dta: monthly employment and quarterly wages by state x component x quarter -> employment,
-* state quarterly wage shares
+* save qcew_quarterly_cells.dta: monthly employment by state x component x quarter -> employment
 save "$PROC/qcew_quarterly_cells.dta", replace
 }
+
+* GOOD -SM 
 
 * ============================================================================ employment
 * Output   employment_quarterly.dta: one row per state x sector x quarter
@@ -1068,6 +807,8 @@ collapse (sum) employment (max) supp, by(state_abbr bea_code year)
 * save employment_annual.dta: employment by state x sector x year -> lagged employment, 06_fit, 08_reduced
 save "$PROC/employment_annual.dta", replace
 
+* GOOD- SM 
+
 * ============================================================================ state employment shares (emp_sh)
 * Output   state_employment_shares.dta: one row per state x sector x quarter
 *            emp_sh            the state's share of national sector employment [x_siq]
@@ -1084,16 +825,15 @@ keep state_abbr bea_code q emp_sh emp_sh_year_ago
 * save state_employment_shares.dta: emp_sh by state x sector x quarter -> 02_beta
 save "$PROC/state_employment_shares.dta", replace
 
-* ============================================================================ state quarterly wage shares (qwage_sh)
+* >>> ADDED FOR BETA ============================================================ state quarterly wage shares (qwage_sh)
 * Output   state_quarterly_wage_shares.dta: one row per state x sector x quarter
 *            qwage_sh            the state's share of national sector wages paid in the quarter (QCEW)
 *            qwage_sh_year_ago   the same share a year earlier, from the year-ago levels of the same file
 * How      Built like emp_sh: wages of the sector's NAICS components summed by state; the year-ago level is the
 *          level minus the published over-the-year change; a sector-quarter with any suppressed component is
 *          dropped (no filling).
-* Input    qcew_quarterly_cells.dta
-* Read by  02_beta: the same-quarter wage-share outcome (VA_SHARE "qwage"; robustness),
-*          d4 ln Y = d4 ln VA + ln qwage_sh - ln qwage_sh_year_ago
+* Input    qcew_quarterly_cells.dta (needs total_qtrly_wages, oty_total_qtrly_wages_chg: see the QCEW read)
+* Read by  02_beta: the main outcome, d4 ln Y = d4 ln VA + ln qwage_sh - ln qwage_sh_year_ago
 use "$PROC/qcew_quarterly_cells.dta", clear
 destring total_qtrly_wages oty_total_qtrly_wages_chg, gen(wq cq) force
 gen double wages_q = wq
@@ -1109,6 +849,9 @@ keep if qwage_sh > 0 & qwage_sh_year_ago > 0
 keep state_abbr bea_code q qwage_sh qwage_sh_year_ago
 * save state_quarterly_wage_shares.dta: qwage_sh by state x sector x quarter -> 02_beta
 save "$PROC/state_quarterly_wage_shares.dta", replace
+* <<< END ADDED FOR BETA
+
+* GOOD- SM 
 
 * ============================================================================ lagged employment (wt_emp)
 * Output   employment_lagged.dta: one row per state x sector x year
@@ -1122,6 +865,8 @@ rename employment wt_emp
 keep state_abbr bea_code year wt_emp
 * save employment_lagged.dta: wt_emp by state x sector x year -> 05_eta
 save "$PROC/employment_lagged.dta", replace
+
+* GOOD- SM 
 
 * ============================================================================ input-output (2017 Use table)
 * Output   io_sector_ratios.dta: one row per sector
@@ -1153,7 +898,6 @@ replace code = strtrim(code)
 replace code = "T007" if code == "" & strtrim(label) == "Total Commodity Output"
 replace code = "T019" if code == "" & strtrim(label) == "Total Final Uses (GDP)"
 keep col code
-compress
 * temp io_column_codes: Use-table column number -> commodity / user code -> attached to each cell
 tempfile io_column_codes
 save `io_column_codes'
@@ -1168,7 +912,6 @@ replace val = 0 if missing(val)
 drop v
 merge m:1 col using `io_column_codes', keep(match) nogen
 drop if col <= 2
-compress
 * temp io_cells: the Use table long (row code x column code x value) -> everything below
 tempfile io_cells
 save `io_cells'
@@ -1215,6 +958,7 @@ keep code
 duplicates drop
 detail_map `naics4_list'
 rename code ccode
+recast str55 ccode 
 * temp io_column_map: column code -> its NAICS-4 user(s)
 tempfile io_column_map
 save `io_column_map'
@@ -1237,6 +981,7 @@ save `io_row_groups'
 * users: column sums by NAICS-4 user (a multi-mapped column counts for each of its industries)
 use `io_cells', clear
 rename code ccode
+recast str55 ccode 
 joinby ccode using `io_column_map'
 collapse (sum) use=val, by(naics4 row)
 * temp use_by_naics4: Use-table sums by NAICS-4 user x row -> user totals and flows
@@ -1319,41 +1064,7 @@ keep bea_code input_sector input_sh
 * save io_input_shares.dta: input_sh by sector x input sector -> 01_theta, energy control
 save "$PROC/io_input_shares.dta", replace
 
-* ============================================================================ export intensity
-* Output   export_intensity.dta: one row per state x sector x base year (2017, 2024)
-*            export_intensity   share of the state-sector's output that is exported [xy_si]
-* How      export_intensity = min(0.9, exports_per_output x min(3, the state's share of national sector exports /
-*          its share of sector wages)). Built here, not under retaliation, because it needs wage_sh and the Use table.
-* Input    retaliation_exposure_sector.dta (exports), state_wage_shares.dta, io_sector_ratios.dta
-* Read by  03_psi (fitted retaliation: ret/VA = xy x [1 - exp(psi x change in R)])
-tempfile export_intensity_both
-local first 1
-foreach by in 2017 2024 {
-    use "$PROC/retaliation_exposure_sector.dta", clear
-    keep if floor(q/10) == `by'
-    * the state's share of national sector exports in the base year (xsh), relative to its wage share (rel, capped at 3)
-    collapse (sum) Xb=exports_usd, by(state_abbr bea_code)
-    bysort bea_code: egen double tX = total(Xb)
-    gen double xsh = Xb / tX
-    gen int year = `by'
-    merge 1:1 state_abbr bea_code year using "$PROC/state_wage_shares.dta", keep(master match) nogen keepusing(wage_sh)
-    gen double rel = min(xsh / wage_sh, 3) if wage_sh > 0 & !missing(wage_sh) & !missing(xsh)
-    replace rel = 0 if missing(rel)
-    merge m:1 bea_code using "$PROC/io_sector_ratios.dta", keep(master match) nogen keepusing(exports_per_output)
-    gen double export_intensity = min(max(exports_per_output * rel, 0), 0.9) if !missing(exports_per_output)
-    keep state_abbr bea_code year export_intensity
-    * temp export_intensity_both: this base year's export intensity, appended
-    if `first' save `export_intensity_both'
-    else {
-        append using `export_intensity_both'
-        save `export_intensity_both', replace
-    }
-    local first 0
-}
-use `export_intensity_both', clear
-* save export_intensity.dta: export_intensity by state x sector x base year -> 03_psi
-save "$PROC/export_intensity.dta", replace
-
+* FINE - SM 
 
 * ##################################################################################################################
 * PRICES  (paper: Methodology / price index and energy control; appendix: price indexes, energy control)
@@ -1374,7 +1085,7 @@ collapse (mean) v=value, by(series_id q)
 bysort series_id (q): gen double ln_price = ln(v / v[1])
 bysort series_id: egen int qmin = min(q)
 bysort series_id: egen int qmax = max(q)
-keep if qmin <= 20141 & qmax >= $Q1
+keep if qmin <= 20141 & qmax >= 20262
 keep series_id q ln_price
 * temp price_series: ln price by BLS series x quarter -> matched to components
 tempfile price_series
@@ -1399,11 +1110,11 @@ keep component series_id index_type
 append using `mxp_series'
 joinby series_id using `price_series'
 keep component index_type q ln_price
-compress
+
 * save component_prices.dta: ln_price by component x index type x quarter -> 01_theta
 save "$PROC/component_prices.dta", replace
 
-
+* GOOD - SM
 
 * ============================================================================ component wages
 * Output   component_wages.dta: one row per state x NAICS component x base year (2017, 2024)
@@ -1432,6 +1143,8 @@ keep state_abbr year bea_code component wages
 * save component_wages.dta: wages by state x component x base year -> 01_theta
 save "$PROC/component_wages.dta", replace
 
+* GOOD - SM 
+
 * ============================================================================ energy control
 * Output   energy_control.dta: one row per sector x quarter
 *            energy   sum over g in {211 oil and gas, 324 petroleum products} of input_sh(g, sector) x the
@@ -1457,3 +1170,5 @@ gen double c = input_sh * d4_lv
 collapse (sum) energy=c, by(bea_code q)
 * save energy_control.dta: energy by sector x quarter -> 01_theta, 02_beta
 save "$PROC/energy_control.dta", replace
+
+* GOOD - SM 
