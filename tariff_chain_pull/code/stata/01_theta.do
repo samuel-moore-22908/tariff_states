@@ -22,30 +22,34 @@ save `secs'
 import delimited using "$REF/states.csv", clear stringcols(_all) varnames(1)
 tempfile states
 save `states'
-* component price indexes (00b_data.do), without the components of the sectors excluded from theta
+* component price indexes (00b_data.do)
 use "$PROC/component_prices.dta", clear
-drop if inlist(component, $DROP_THETA)
 tempfile cidx
 save `cidx'
 
 * ============================================================================ state price indexes and theta
-* ln P(s,i,q) = sM [ln MXP(s,i,q) + ln(1 + t(s,i,q))] + (1 - sM) ln PPI(s,i,q), component indexes weighted by the
-* state's base-year wage mix (mix_sh) over the components that have a series; sM = I / (I + Y), I = base-year state imports
-* ($ millions), Y = base-year average state GDP; sM = 0 for a sector without an MXP series.
+* ln P(s,i,q) = sM [ln MXP(s,i,q) + ln(1 + t(s,i,q))] + (1 - sM) ln PPI(s,i,q); sM = I / (I + Y), I = base-year state
+* imports ($ millions), Y = base-year average state GDP; sM = 0 for a sector without an MXP series.
+* Component weight comp_state_sh = the component's base-year wages / the state's base-year wages over all goods
+* components, not renormalized, so a sector's weights sum to its share of the state's goods wages. Each component
+* belongs to exactly one sector.
 tempfile parts
 local first 1
 foreach by in 2017 2024 {
-    local yy = mod(`by', 100)
     foreach kind in ppi mxp {
         use "$PROC/component_wages.dta", clear
         keep if year == `by'
         drop year
+        * the state's base-year wages over all goods components (every sector, with or without a price series)
+        bysort state_abbr: egen double wages_state = total(wages)
+        gen double comp_state_sh = wages / wages_state
         joinby component using `cidx'
         keep if index_type == "`kind'"
+        * the sector's wages over its components with a series of this type (the series cover every quarter); a
+        * component with no wages, or in a sector whose components have no wages, gets no index
         bysort state_abbr bea_code q: egen double wages_tot = total(wages)
-        gen double mix_sh = wages / wages_tot
-        drop if missing(mix_sh)
-        gen double c = mix_sh * ln_price
+        drop if missing(wages / wages_tot)
+        gen double c = comp_state_sh * ln_price
         collapse (sum) l`kind'=c, by(state_abbr bea_code q)
         tempfile i_`kind'
         save `i_`kind''
@@ -64,8 +68,7 @@ foreach by in 2017 2024 {
     gen double I = imports_`by' / 1e6
     merge 1:1 state_abbr bea_code q using "$PROC/state_tariff.dta", keep(master match) nogen keepusing(tariff_`by'lines)
     rename tariff_`by'lines t
-    drop if inlist(bea_code, $DROP_THETA)
-    drop if inlist(bea_code, $DROP_SEC) | ($DROP_CELL)
+    drop if bea_code == "331" & state_abbr == "NY"     // NY primary metals (tariff-related gold hedging), dropped from every stage
     drop if missing(lppi) | missing(t)
     replace Y = 0 if missing(Y)
     replace I = 0 if missing(I)
@@ -83,8 +86,8 @@ foreach by in 2017 2024 {
     gen double d4_ltau = ltau - L4.ltau
     xtset, clear
     drop cellid tq
-    if `by' == 2017 keep if q < $SPLIT
-    else keep if q >= $SPLIT
+    if `by' == 2017 keep if q < 20244                  // 2017 lines before the split quarter, 2024Q4
+    else keep if q >= 20244                       // 2024 lines from it
     gen int base_year = `by'
     keep state_abbr bea_code q base_year lppi lmxp t ltau sM wt_theta I Y lP d4_lP d4_ltau
     if `first' save `parts'
@@ -97,23 +100,15 @@ foreach by in 2017 2024 {
 
 use `parts', clear
 drop if missing(d4_lP) | missing(d4_ltau)
-keep if inrange(q, $Q0, $Q1)
+keep if inrange(q, 20151, 20262)                // sample window: 2015Q1-2026Q2
 merge m:1 bea_code q using "$PROC/energy_control.dta", keep(master match) nogen
 replace energy = 0 if missing(energy)
-* episode split: each regressor x becomes x_p1 (x before the split quarter $SPLIT, zero from it) and x_p2 (x from
+* episode split: each regressor x becomes x_p1 (x before the split quarter 2024Q4, zero from it) and x_p2 (x from
 * the split quarter, zero before), so each episode gets its own coefficient
-* grouped theta (THETA_GROUPED 1): one pass-through for the metals group, one for all other sectors
-if $THETA_GROUPED {
-    gen byte metal = inlist(bea_code, $THETA_METALS)
-    gen double d4_ltau_met = d4_ltau * metal
-    replace d4_ltau = d4_ltau * (1 - metal)
-    gen double d4_ltau_met_p1 = cond(q <  $SPLIT, d4_ltau_met, 0)
-    gen double d4_ltau_met_p2 = cond(q >= $SPLIT, d4_ltau_met, 0)
-}
-gen double d4_ltau_p1 = cond(q <  $SPLIT, d4_ltau, 0)
-gen double d4_ltau_p2 = cond(q >= $SPLIT, d4_ltau, 0)
-gen double energy_p1  = cond(q <  $SPLIT, energy, 0)
-gen double energy_p2  = cond(q >= $SPLIT, energy, 0)
+gen double d4_ltau_p1 = cond(q <  20244, d4_ltau, 0)
+gen double d4_ltau_p2 = cond(q >= 20244, d4_ltau, 0)
+gen double energy_p1  = cond(q <  20244, energy, 0)
+gen double energy_p2  = cond(q >= 20244, energy, 0)
 * COVID fixed effect: one group per sector x quarter in 2020Q1-2021Q4, a single group for every other quarter
 gen str40 cov_s = cond(inrange(q, 20201, 20214), bea_code + "|" + string(q), "none")
 egen long cov = group(cov_s)
@@ -130,13 +125,9 @@ local spec1 "pooled, weighted"
 local spec2 "by episode, weighted"
 local xs1 "d4_ltau energy"
 local xs2 "d4_ltau_p1 d4_ltau_p2 energy_p1 energy_p2"
-if $THETA_GROUPED {
-    local xs1 "d4_ltau d4_ltau_met energy"
-    local xs2 "d4_ltau_p1 d4_ltau_p2 d4_ltau_met_p1 d4_ltau_met_p2 energy_p1 energy_p2"
-}
 forvalues j = 1/2 {
     * (a) SEs clustered by sector; keep the coefficients, the SEs and the sample statistics
-    reghdfe d4_lP `xs`j'' [aw=wt_theta], absorb(sec q cov st) vce(cluster sec) keepsingletons
+    reghdfe d4_lP `xs`j'' [aw=wt_theta], absorb(sec q cov st st#q) vce(cluster sec) keepsingletons
     matrix bhat = e(b)
     matrix V1 = e(V)
     local N = e(N)
@@ -151,7 +142,7 @@ forvalues j = 1/2 {
     local kish = `s1'^2 / r(sum)
     drop kish_w
     * (b) the same regression with SEs clustered two ways, by sector and by state
-    qui reghdfe d4_lP `xs`j'' [aw=wt_theta], absorb(sec q cov st) vce(cluster sec st) keepsingletons
+    qui reghdfe d4_lP `xs`j'' [aw=wt_theta], absorb(sec q cov st st#q) vce(cluster sec st) keepsingletons
     matrix V2 = e(V)
     * one row per regressor: b, one-way SE, two-way SE
     local k = 0
@@ -166,79 +157,102 @@ use "$PROC/results_theta.dta", clear
 export delimited using "$TAB/results_theta.csv", replace
 
 * ============================================================================ tariff changes and the fitted cost term
-* dl(s,g,q) = ln(1 + t(s,g,q)) - ln(1 + base-year mean t(s,g)), t the state tariff on the episode's base-year lines
-* (tariff_2017lines or tariff_2024lines); where a state had no base-year imports in sector g, the national sector
-* tariff's change (national_sector_tariff.dta).
-* Fitted cost/VA(s,i,q) = II/VA(i) sum_g a(g,i) theta_eg dl(s,g,q): theta's fitted price change for each input, with
-* theta_eg the pass-through of input g's group (metals or other).
+* Two episodes: e = 1 "2018-19" (base year 2017), e = 2 "2025-26" (base year 2024). For each episode:
+*
+*   tariff change   dl(s,g,q) = ln(1 + t(s,g,q)) - ln(1 + tbar(s,g))
+*                   t = the state's tariff on the episode's base-year lines (tariff_2017lines or tariff_2024lines),
+*                   tbar = its mean over the quarters of the base year. Where the state change is missing (the state
+*                   had no base-year lines in sector g), dl is the national sector tariff's change, built the same way
+*                   from national_sector_tariff.dta; where that is missing too, dl = 0. natfill = 1 marks every cell
+*                   without a state change.
+*
+*   fitted cost     cost_va(s,i,q) = inputs_per_va(i) * sum_g input_sh(g,i) * theta_e * dl(s,g,q)
+*                   (II/VA(i) sum_g a(g,i) theta_e dl(s,g,q) in the paper): theta's fitted rise in sector i's input
+*                   prices, as a share of its value added. theta_e is the episode's pass-through, one for all inputs.
+
+* theta for each episode: the coefficient on d4_ltau_p1 (episode 1) and d4_ltau_p2 (episode 2) from the by-episode
+* regression above
 use "$PROC/results_theta.dta", clear
 keep if spec == "by episode, weighted"
-foreach k in 1 2 {
-    qui summ b if x == "d4_ltau_p`k'"
-    local theta`k' = r(mean)
-    qui summ b if x == "d4_ltau_met_p`k'"
-    local thetam`k' = cond(r(N) > 0, r(mean), `theta`k'')
-}
-tempfile tch fc
-local first 1
 foreach e in 1 2 {
-    local by = cond(`e' == 1, 2017, 2024)
-    local yy = mod(`by', 100)
-    local ep = cond(`e' == 1, "2018-19", "2025-26")
-    * state tariff changes on the full state x sector x quarter grid, national change where a state has no base-year lines
+    qui summ b if x == "d4_ltau_p`e'"
+    local theta`e' = r(mean)
+    * stop if the coefficient was not found: a renamed spec or regressor would otherwise give a zero cost silently
+    if missing(`theta`e'') {
+        display as error "theta for episode `e' (d4_ltau_p`e', spec by episode, weighted) not found in results_theta.dta"
+        exit 9
+    }
+}
+
+foreach e in 1 2 {
+    local base_year = cond(`e' == 1, 2017, 2024)
+    local episode   = cond(`e' == 1, "2018-19", "2025-26")
+    local tariff    tariff_`base_year'lines            // the episode's tariff series: tariff on the base-year lines
+
+    * (1) national change by sector x quarter: ln(1 + t) - ln(1 + base-year mean t)
     use "$PROC/national_sector_tariff.dta", clear
-    keep bea_code q tariff_`by'lines
-    drop if missing(tariff_`by'lines)
-    bysort bea_code: egen double tb = mean(cond(floor(q/10) == `by', tariff_`by'lines, .))
-    gen double dln = ln(1 + tariff_`by'lines) - ln(1 + tb)
-    keep bea_code q dln
-    tempfile natdl
-    save `natdl'
+    keep bea_code q `tariff'
+    drop if missing(`tariff')
+    bysort bea_code: egen double t_base_mean = mean(cond(floor(q/10) == `base_year', `tariff', .))
+    gen double dl_nat = ln(1 + `tariff') - ln(1 + t_base_mean)
+    keep bea_code q dl_nat
+    tempfile nat_change
+    save `nat_change'
+
+    * (2) the full grid: every state x sector, for each quarter of the national series
     keep q
     duplicates drop
     cross using `secs'
     cross using `states'
     keep state_abbr bea_code q
-    merge m:1 bea_code q using `natdl', keep(master match) nogen
-    merge 1:1 state_abbr bea_code q using "$PROC/state_tariff.dta", keep(master match) nogen keepusing(tariff_`by'lines)
-    bysort state_abbr bea_code: egen double tb = mean(cond(floor(q/10) == `by', tariff_`by'lines, .))
-    gen double dl = ln(1 + tariff_`by'lines) - ln(1 + tb)
+
+    * (3) the state change, same formula with the state tariff; attach the national change for the fill
+    merge m:1 bea_code q using `nat_change', keep(master match) nogen
+    merge 1:1 state_abbr bea_code q using "$PROC/state_tariff.dta", keep(master match) nogen keepusing(`tariff')
+    bysort state_abbr bea_code: egen double t_base_mean = mean(cond(floor(q/10) == `base_year', `tariff', .))
+    gen double dl = ln(1 + `tariff') - ln(1 + t_base_mean)
+
+    * (4) fill: the state change; where missing, the national change; where that is missing too, 0
     gen byte natfill = missing(dl)
-    replace dl = dln if missing(dl)
+    replace dl = dl_nat if missing(dl)
     replace dl = 0 if missing(dl)
     keep state_abbr bea_code q dl natfill
     compress
-    tempfile dlst
-    save `dlst'
-    gen episode = "`ep'"
-    if `first' save `tch'
-    else {
-        append using `tch'
-        save `tch', replace
-    }
-    use `dlst', clear
-    * input cost: theta x the state's input-tariff changes, weighted by the national input shares
-    rename bea_code input_sector
+    tempfile dl_episode
+    save `dl_episode'
+
+    * this episode's rows of tariff_changes.dta
+    gen episode = "`episode'"
+    tempfile changes_`e'
+    save `changes_`e''
+
+    * (5) fitted cost: theta x each input sector's tariff change, weighted by the national input shares, summed over
+    * the inputs g of each using sector i, then scaled by sector i's intermediate inputs per unit of value added
+    use `dl_episode', clear
     drop natfill
-    joinby input_sector using "$PROC/io_input_shares.dta"
-    gen double c = input_sh * cond(inlist(input_sector, $THETA_METALS), `thetam`e'', `theta`e'') * dl
-    collapse (sum) c, by(state_abbr bea_code q)
+    rename bea_code input_sector
+    joinby input_sector using "$PROC/io_input_shares.dta"     // one row per state x input g x using sector i x quarter
+    gen double cost_inputs = input_sh * `theta`e'' * dl
+    collapse (sum) cost_inputs, by(state_abbr bea_code q)
     merge m:1 bea_code using "$PROC/io_sector_ratios.dta", keep(match) nogen keepusing(inputs_per_va)
-    gen double cost_va = c * inputs_per_va
+    gen double cost_va = cost_inputs * inputs_per_va
     keep state_abbr bea_code q cost_va
-    gen episode = "`ep'"
-    if `first' save `fc'
-    else {
-        append using `fc'
-        save `fc', replace
-    }
-    local first 0
+
+    * this episode's rows of fitted_cost.dta
+    gen episode = "`episode'"
+    tempfile cost_`e'
+    save `cost_`e''
 }
-use `tch', clear
-keep if inrange(q, $Q0, $Q1)
+
+* stack the two episodes, keep the sample window and save
+use `changes_1', clear
+append using `changes_2'
+keep if inrange(q, 20151, 20262)                // sample window: 2015Q1-2026Q2
 sort episode state_abbr bea_code q
 save "$PROC/tariff_changes.dta", replace
-use `fc', clear
-keep if inrange(q, $Q0, $Q1)
+
+use `cost_1', clear
+append using `cost_2'
+keep if inrange(q, 20151, 20262)                // sample window: 2015Q1-2026Q2
 sort episode state_abbr bea_code q
 save "$PROC/fitted_cost.dta", replace
