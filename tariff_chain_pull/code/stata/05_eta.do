@@ -7,7 +7,8 @@
 do "code/stata/_common.do"
 
 * ============================================================================ eta
-* d4 ln E = eta_1 d4 B^(1) + eta_2 d4 B^(2) + sector + quarter + sector x COVID-quarter effects, weighted by the
+* d4 ln E = eta_1 d4 B^(1) + eta_2 d4 B^(2) + state + quarter + sector + sector x COVID-quarter + state x sector effects,
+* (the same fixed effects as beta), weighted by the
 * previous year's annual employment (current employment where that is missing); d4 B within each episode's burden
 tempfile b
 local first 1
@@ -51,6 +52,7 @@ save "$PROC/eta_panel.dta", replace
 
 egen long sec = group(bea_code)
 egen long st = group(state_abbr)
+egen long statexSector = group(state_abbr bea_code)
 * results file: one row per regressor x specification
 postfile res str12 stage str60 spec str16 x double(b se se2way) long(N clusters) double(r2_within kish_n) ///
     using "$PROC/results_eta.dta", replace
@@ -61,7 +63,7 @@ local wt1 ""
 local wt2 "[aw=wt_emp]"
 forvalues j = 1/2 {
     * (a) SEs clustered by sector; keep the coefficients, the SEs and the sample statistics
-    reghdfe d4_ly d4_B_p1 d4_B_p2 `wt`j'', absorb(sec q cov st) vce(cluster sec) keepsingletons
+    reghdfe d4_ly d4_B_p1 d4_B_p2 `wt`j'', absorb(st q sec cov statexSector) vce(cluster sec)
     matrix bhat = e(b)
     matrix V1 = e(V)
     local N = e(N)
@@ -79,7 +81,7 @@ forvalues j = 1/2 {
         drop kish_w
     }
     * (b) the same regression with SEs clustered two ways, by sector and by state
-    qui reghdfe d4_ly d4_B_p1 d4_B_p2 `wt`j'', absorb(sec q cov st) vce(cluster sec st) keepsingletons
+    qui reghdfe d4_ly d4_B_p1 d4_B_p2 `wt`j'', absorb(st q sec cov statexSector) vce(cluster sec st)
     matrix V2 = e(V)
     * one row per regressor: b, one-way SE, two-way SE
     local k = 0
