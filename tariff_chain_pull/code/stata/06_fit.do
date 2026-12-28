@@ -23,7 +23,6 @@ tempfile states
 save `states'
 
 use "$PROC/results_eta.dta", clear
-keep if spec == "by episode, lagged weights"
 foreach k in 1 2 {
     qui summ b if x == "d4_B_p`k'"
     local eta`k' = r(mean)

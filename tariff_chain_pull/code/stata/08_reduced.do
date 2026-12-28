@@ -316,7 +316,6 @@ gen byte ep = cond(episode == "2018-19", 1, 2)
 tempfile par
 save `par'
 use "$PROC/results_eta.dta", clear
-keep if spec == "by episode, lagged weights"
 gen byte ep = real(substr(x, -1, 1))
 keep ep b
 rename b eta

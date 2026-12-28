@@ -4,7 +4,7 @@
 
 ** d4 ln E = eta_1 d4 B^(1) + eta_2 d4 B^(2) + state + quarter + sector + COVID x sector + state x sector effects
 ** B the net tariff effect on value added (04), differenced within each episode's burden
-** two runs: unweighted, and weighted by the state-sector's previous-year employment (main)
+** weighted by the state-sector's previous-year employment
 
 ** run from the repository root, so the later steps find code/stata/_common.do
 cd "C:\Users\smoor\GitHub\tariff_chain"
@@ -81,33 +81,15 @@ egen long sector = group(bea_code)
 egen long state = group(state_abbr)
 egen long statexSector = group(state_abbr bea_code)
 
-* results file: one row per regressor x specification
-postfile results str13 stage str60 spec str13 x double(b se) long(N clusters) double(r2_within) ///
+* results file: one row per regressor
+postfile results str13 stage str13 x double(b se) long(N clusters) double(r2_within) ///
 	using "$PROC/results_eta.dta", replace
 
-local spec1 "by episode, unweighted"
-local w1    ""
+** SEs clustered by sector
+reghdfe d4_ly d4_B_p1 d4_B_p2 [aw=wt_emp], absorb(state q sector covidxSector statexSector) vce(cluster sector)
 
-local spec2 "by episode, lagged weights"
-local w2    "[aw=wt_emp]"
-
-forvalues j = 1/2 {
-
-	** SEs clustered by sector
-	reghdfe d4_ly d4_B_p1 d4_B_p2 `w`j'', absorb(state q sector covidxSector statexSector) vce(cluster sector)
-	matrix bhat = e(b)
-	matrix V1 = e(V)
-	local N = e(N)
-	local G = e(N_clust)
-	local r2w = e(r2_within)
-
-	local k = 0
-	foreach x in d4_B_p1 d4_B_p2 {
-		local ++k
-		post results ("eta") ("`spec`j''") ("`x'") (bhat[1,`k']) (sqrt(V1[`k',`k'])) ///
-			(`N') (`G') (`r2w')
-	}
-
+foreach x in d4_B_p1 d4_B_p2 {
+	post results ("eta") ("`x'") (_b[`x']) (_se[`x']) (e(N)) (e(N_clust)) (e(r2_within))
 }
 
 postclose results
