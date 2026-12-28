@@ -82,7 +82,7 @@ egen long state = group(state_abbr)
 egen long statexSector = group(state_abbr bea_code)
 
 * results file: one row per regressor x specification
-postfile results str12 stage str60 spec str16 x double(b se se2way) long(N clusters) double(r2_within kish_n) ///
+postfile results str13 stage str60 spec str13 x double(b se) long(N clusters) double(r2_within) ///
 	using "$PROC/results_eta.dta", replace
 
 local spec1 "by episode, unweighted"
@@ -101,27 +101,11 @@ forvalues j = 1/2 {
 	local G = e(N_clust)
 	local r2w = e(r2_within)
 
-	** Kish effective sample size of the weights, (sum of w)^2 / (sum of w^2); N when unweighted
-	local kish = `N'
-	if `j' == 2 {
-		gen double kish_w = wt_emp if e(sample)
-		qui summ kish_w
-		local sum_w = r(sum)
-		qui replace kish_w = kish_w^2
-		qui summ kish_w
-		local kish = `sum_w'^2 / r(sum)
-		drop kish_w
-	}
-
-	** the same regression with SEs clustered two ways, by sector and by state
-	qui reghdfe d4_ly d4_B_p1 d4_B_p2 `w`j'', absorb(state q sector covidxSector statexSector) vce(cluster sector state)
-	matrix V2 = e(V)
-
 	local k = 0
 	foreach x in d4_B_p1 d4_B_p2 {
 		local ++k
-		post results ("eta") ("`spec`j''") ("`x'") (bhat[1,`k']) (sqrt(V1[`k',`k'])) (sqrt(V2[`k',`k'])) ///
-			(`N') (`G') (`r2w') (`kish')
+		post results ("eta") ("`spec`j''") ("`x'") (bhat[1,`k']) (sqrt(V1[`k',`k'])) ///
+			(`N') (`G') (`r2w')
 	}
 
 }
