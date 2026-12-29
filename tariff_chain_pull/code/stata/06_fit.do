@@ -4,7 +4,7 @@
 
 ** jobs = (exp(eta x B) - 1) x base-year employment, at each episode's window end:
 ** 2018-19 at 2019Q4 against 2017, 2025-26 at 2026Q2 against 2024
-** SE from eta alone (05): the burden B is taken as given, theta and beta (01, 02) only build it
+** SE by the delta method on (beta, phi, eta): beta and phi jointly (beta_V, 02), eta on its own (05); theta held fixed
 ** each channel is also evaluated alone (prot, cost), so the two need not add up to the net
 
 ** run from the repository root, so the later steps find code/stata/_common.do
@@ -13,7 +13,7 @@ cd "C:\Users\smoor\GitHub\tariff_chain"
 do "code/stata/_common.do"
 
 //------------------------------------------------------------------------------
-** 0. Labels and eta (05)
+** 0. Labels and parameters: eta (05), beta (04), beta-phi covariance (02)
 //------------------------------------------------------------------------------
 
 import delimited using "$REF/sector_titles.csv", clear stringcols(_all) varnames(1) encoding(utf-8)
@@ -31,6 +31,18 @@ foreach e in 1 2 {
 	local eta`e' = r(mean)
 	qui summ se if x == "d4_B_p`e'"
 	local se`e' = r(mean)
+}
+
+use "$PROC/parameters.dta", clear
+foreach e in 1 2 {
+	local beta`e' = beta[`e']
+}
+
+use "$PROC/beta_V.dta", clear
+foreach e in 1 2 {
+	foreach v in Vbb Vpp Vbp {
+		local `v'`e' = `v'[`e']
+	}
 }
 
 //------------------------------------------------------------------------------
@@ -58,8 +70,16 @@ foreach e in 1 2 {
 	gen double eta_se = `se`e''
 	gen double jobs = (exp(eta * B) - 1) * emp_base
 
-	** derivative of jobs in eta, for the SE of any total
-	gen double djobs_deta = emp_base * exp(eta * B) * B
+	** gradients of jobs in eta, beta, phi: B = ln(D), D = 1 + (exp(beta dtau) - 1) + phi cost_theta
+	gen double D = exp(B)
+	gen double g_e = emp_base * exp(eta * B) * B
+	gen double g_b = emp_base * exp(eta * B) * eta * (dtau * exp(`beta`e'' * dtau) / D)
+	gen double g_p = emp_base * exp(eta * B) * eta * (cost_theta / D)
+	drop D
+	gen double Vbb = `Vbb`e''
+	gen double Vpp = `Vpp`e''
+	gen double Vbp = `Vbp`e''
+	gen double Vee = eta_se^2
 
 	** each channel alone
 	gen double prot = (exp(eta * ln(1 + ben_va)) - 1) * emp_base
@@ -84,29 +104,29 @@ save "$PROC/fitted.dta", replace
 ** 2. Totals: nation, states, sectors; burden summary
 //------------------------------------------------------------------------------
 
-** each total sums jobs, employment, channels and the eta derivative; SE = |summed derivative| x SE of eta
+** each total sums jobs, employment, channels and gradients; the SE combines the summed gradients
 ** interval = total -/+ 1.96 SE
 
 ** nation, by episode
 use "$PROC/fitted.dta", clear
-collapse (sum) jobs djobs_deta emp_base prot cost (first) eta_se, by(episode)
-gen double se = abs(djobs_deta) * eta_se
+collapse (sum) jobs g_b g_p g_e emp_base prot cost (first) Vbb Vpp Vbp Vee, by(episode)
+gen double se = sqrt(g_b^2*Vbb + g_p^2*Vpp + 2*g_b*g_p*Vbp + g_e^2*Vee)
 gen double lo = jobs - 1.96 * se
 gen double hi = jobs + 1.96 * se
 gen double pct = 100 * jobs / emp_base
-drop djobs_deta eta_se
+drop g_b g_p g_e Vbb Vpp Vbp Vee
 list
 export delimited using "$TAB/fitted_us.csv", replace
 
 ** states, 2025-26
 use "$PROC/fitted.dta", clear
 keep if episode == "2025-26"
-collapse (sum) jobs djobs_deta emp_base prot cost (first) eta_se, by(state_abbr state_name)
-gen double se = abs(djobs_deta) * eta_se
+collapse (sum) jobs g_b g_p g_e emp_base prot cost (first) Vbb Vpp Vbp Vee, by(state_abbr state_name)
+gen double se = sqrt(g_b^2*Vbb + g_p^2*Vpp + 2*g_b*g_p*Vbp + g_e^2*Vee)
 gen double lo = jobs - 1.96 * se
 gen double hi = jobs + 1.96 * se
 gen double pct = 100 * jobs / emp_base
-drop djobs_deta eta_se
+drop g_b g_p g_e Vbb Vpp Vbp Vee
 gsort jobs
 export delimited using "$TAB/fitted_states_2025_26.csv", replace
 
@@ -116,16 +136,16 @@ keep if episode == "2025-26"
 foreach v in cost_va ben_va B {
 	gen double w_`v' = `v' * emp_base
 }
-collapse (sum) jobs djobs_deta emp_base prot cost w_cost_va w_ben_va w_B (first) eta_se, by(bea_code title)
+collapse (sum) jobs g_b g_p g_e emp_base prot cost w_cost_va w_ben_va w_B (first) Vbb Vpp Vbp Vee, by(bea_code title)
 foreach v in cost_va ben_va B {
 	gen double `v' = w_`v' / emp_base
 	drop w_`v'
 }
-gen double se = abs(djobs_deta) * eta_se
+gen double se = sqrt(g_b^2*Vbb + g_p^2*Vpp + 2*g_b*g_p*Vbp + g_e^2*Vee)
 gen double lo = jobs - 1.96 * se
 gen double hi = jobs + 1.96 * se
 gen double pct = 100 * jobs / emp_base
-drop djobs_deta eta_se
+drop g_b g_p g_e Vbb Vpp Vbp Vee
 gsort jobs
 export delimited using "$TAB/fitted_sectors_2025_26.csv", replace
 
