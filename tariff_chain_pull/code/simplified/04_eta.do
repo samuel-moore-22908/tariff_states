@@ -1,0 +1,97 @@
+//------------------------------------------------------------------------------
+** ETA (AKA employment response: how state x sector employment moves with the burden B)
+//------------------------------------------------------------------------------
+
+** d4 ln E = eta_1 d4 B^(1) + eta_2 d4 B^(2) + state + quarter + sector + COVID x sector + state x sector effects
+** B the net tariff effect on value added (04), differenced within each episode's burden
+** two runs: unweighted, and weighted by the state-sector's previous-year employment (main)
+
+** run from the repository root, so the later steps find code/stata/_common.do
+cd "C:\Users\smoor\GitHub\tariff_chain"
+
+do "code/simplified/_common.do"
+
+//------------------------------------------------------------------------------
+** 0. Burden: year-over-year change in B within each episode (04)
+//------------------------------------------------------------------------------
+
+** each quarter keeps its own episode's burden: 2018-19 before 2024Q4, 2025-26 from it
+tempfile burden
+local first 1
+foreach episode in "2018-19" "2025-26" {
+
+	use "$PROC/burden.dta", clear
+	keep if episode == "`episode'"
+
+	** year-over-year (four-quarter) difference within each state x sector cell
+	egen long cellid = group(state_abbr bea_code)
+	gen int tq = yq(floor(q/10), mod(q,10))
+	xtset cellid tq
+	gen double d4_B = B - L4.B
+	xtset, clear
+	drop cellid tq
+
+	if "`episode'" == "2018-19" keep if q < 20244
+	else keep if q >= 20244
+	keep state_abbr bea_code q B d4_B
+	if `first' save `burden'
+	else {
+		append using `burden'
+		save `burden', replace
+	}
+	local first 0
+
+}
+
+//------------------------------------------------------------------------------
+** 1. Employment: LHS, weights and the eta panel
+//------------------------------------------------------------------------------
+
+** LHS: year-over-year change in log employment (00b)
+use "$PROC/employment_quarterly.dta", clear
+gen double d4_ly = ln(employment) - ln(employment_year_ago) if employment_year_ago > 0
+merge 1:1 state_abbr bea_code q using `burden', keep(match) nogen
+drop if missing(d4_ly) | missing(d4_B)
+
+** weight: the state-sector's previous-year employment (00b), current employment where that is missing
+gen int year = floor(q/10)
+merge m:1 state_abbr bea_code year using "$PROC/employment_lagged.dta", keep(master match) nogen
+replace wt_emp = employment if !(wt_emp > 0) | missing(wt_emp)
+
+keep if inrange(q, 20151, 20262)   // sample window: 2015Q1-2026Q2
+
+** separate the burden by tariff episode
+gen double d4_B_p1 = cond(q <  20244, d4_B, 0)
+gen double d4_B_p2 = cond(q >= 20244, d4_B, 0)
+
+** COVID fixed effect: one group per sector x quarter in 2020Q1-2021Q4, a single group for every other quarter
+** saved as cov, the name 08_reduced reads
+gen str40 cov_s = cond(inrange(q, 20201, 20214), bea_code + "|" + string(q), "none")
+egen long cov = group(cov_s)
+drop cov_s
+save "$PROC/eta_panel.dta", replace
+
+//------------------------------------------------------------------------------
+** 2. Run Regressions
+//------------------------------------------------------------------------------
+
+* FEs
+rename cov covidxSector
+egen long sector = group(bea_code)
+egen long state = group(state_abbr)
+egen long statexSector = group(state_abbr bea_code)
+
+* results file: one row per regressor
+postfile results str13 stage str13 x double(b se) long(N clusters) double(r2_within) ///
+	using "$PROC/results_eta.dta", replace
+
+** SEs clustered by sector
+reghdfe d4_ly d4_B_p1 d4_B_p2 [aw=wt_emp], absorb(state q sector covidxSector statexSector) vce(cluster sector)
+
+foreach x in d4_B_p1 d4_B_p2 {
+	post results ("eta") ("`x'") (_b[`x']) (_se[`x']) (e(N)) (e(N_clust)) (e(r2_within))
+}
+
+postclose results
+use "$PROC/results_eta.dta", clear
+export delimited using "$TAB/results_eta.csv", replace
